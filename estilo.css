@@ -55,6 +55,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .relato .chica { font-family: var(--sans); font-size: 14px; color: var(--suave); letter-spacing: .5px; }
 .relato .grande { font-size: clamp(20px, 5.4vw, 28px); }
 .relato .dice { font-size: clamp(18px, 4.8vw, 24px); color: #fff; }
+.relato .titulo { font-size: clamp(30px, 9vw, 46px); color: var(--oro, #ffe08a); margin-top: 18px; letter-spacing: .5px; }
 .relato .toca { font-family: var(--sans); font-size: 13px; color: var(--suave); margin-top: 22px; }
 
 .tablero {

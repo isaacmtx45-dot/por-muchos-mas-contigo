@@ -156,6 +156,7 @@
     ctx.fillStyle = '#ffffff';
     for (let k = 0; k < 140; k++) { ctx.globalAlpha = 0.05 + al() * 0.12; ctx.fillRect(al() * W, al() * H, 1, 1); }
     ctx.globalAlpha = 1;
+    if (TN) { dibujarTunel(t); return; }
     const enZoom = zoomG >= 0;
     // nombres de los meses (solo en el cielo entero)
     if (vista.s < 1.6 && finalEl.hidden) {
@@ -242,6 +243,207 @@
 
   function irA(a, dur = 700) {
     anim = { t0: performance.now(), dur: reducido || q.has('saltar') ? 1 : dur, de: { ...vista }, a };
+  }
+
+  // ---------- el túnel (idea de él): los mensajes vienen de lejos y atraviesan la pantalla, del más reciente al primero ----------
+  // Cada globo es un mensaje real (día, red, quién, largo) sin su texto; legibles solo las frases ya revisadas (preparar.py).
+  // La cámara viaja hacia atrás en el tiempo: lo que tiene delante es más viejo. La posición de cada globo en el viaje es
+  // mitad por cantidad de mensajes y mitad por calendario: los meses vacíos pasan volando y los llenos duran.
+  let TN = null;
+  const PROF = 0.02, PROF_LEG = 0.12;   // ventana de profundidad (fracción del viaje); legibles, más lenta
+
+  function prepararTunel() {
+    const t = D.tunel, b = atob(t.globos), u8 = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
+    const v16 = new Uint16Array(u8.buffer);
+    const tope = Number(q.get('tope')) || 0, paso0 = tope && tope < v16.length ? v16.length / tope : 1;   // &tope=N: medir con menos
+    const n = Math.floor(v16.length / paso0), v = new Uint16Array(n);
+    for (let i = 0; i < n; i++) v[i] = v16[Math.floor(i * paso0)];
+    const nd = (porFecha.get(hasta) || dias[dias.length - 1]).i + 1;
+    const cuenta = new Uint32Array(nd + 1);
+    for (let i = 0; i < n; i++) cuenta[v[i] & 1023]++;
+    const s = new Float32Array(n), X = new Float32Array(n), Y = new Float32Array(n), al = azar(42);
+    let j0 = 0;
+    for (let i = 0; i < n; i++) {
+      const d = v[i] & 1023;
+      if (i === 0 || d !== (v[i - 1] & 1023)) j0 = i;
+      s[i] = 0.5 * ((i + 1) / (n + 1)) + 0.5 * ((d + (i - j0 + 0.5) / cuenta[d]) / nd);
+      // un anillo alrededor del centro (el centro queda para lo legible): ella por la mitad izquierda, él por la derecha
+      const ang = ((v[i] >> 12) & 1 ? Math.PI / 2 : -Math.PI / 2) + (al() * 0.94 + 0.03) * Math.PI, rho = 0.62 + 0.55 * al();
+      X[i] = rho * Math.cos(ang); Y[i] = rho * Math.sin(ang) * 0.95;
+    }
+    const sDe = (p, dia) => (p <= 0 ? 0.5 * (0.5 / (n + 1)) + 0.5 * ((dia + 0.5) / nd) : p >= n ? s[n - 1] + 1e-4 : (s[p - 1] + s[p]) / 2);
+    const leg = t.legibles.map((x) => ({ ...x, s: sDe(x.p, x.dia), X: (x.q === 'S' ? -1 : 1) * (0.12 + 0.3 * al()), Y: (al() * 2 - 1) * 0.45 }));
+    const ultimo = { ...t.ultimo, s: s[n - 1] + 2e-4, X: (t.ultimo.q === 'S' ? -1 : 1) * 0.22, Y: 0.05, ultimo: true };
+    leg.push(ultimo);
+    return {
+      n, v, s, X, Y, leg, nd, ultimo, primero: t.primero, seg: (t.segundos || 14) * 1000,
+      cam0: ultimo.s + PROF_LEG * 0.2, cam: ultimo.s + PROF_LEG * 0.2, paso: 1, visto: new Uint8Array(n),
+      frames: 0, dts: [], tAnt: 0, legVistos: new Set(), sprites: new Map(), titulo: '', tTitulo: 0, diaAnt: -1, llega: 0,
+    };
+  }
+
+  // globos pre-dibujados (rápido: el teléfono solo los escala). Clave: red·quién·largo.
+  const BASE = [[42, 42], [46, 26], [64, 26], [96, 30], [132, 44], [170, 58], [200, 72]];
+  function sprite(red, ella, largo) {
+    const k = red * 16 + ella * 8 + largo;
+    if (TN.sprites.has(k)) return TN.sprites.get(k);
+    const [w, h] = BASE[largo], c = document.createElement('canvas'), x = c.getContext('2d'), e = 2;
+    c.width = (w + 8) * e; c.height = (h + 8) * e; x.scale(e, e); x.translate(4, 4);
+    const [r, g, b] = COLOR[['ig', 'wa', 'tt'][red]];
+    x.fillStyle = ella ? `rgb(${r * 0.55 | 0},${g * 0.55 | 0},${b * 0.55 | 0})` : `rgb(${r * 0.8 | 0},${g * 0.8 | 0},${b * 0.8 | 0})`;
+    x.beginPath(); x.roundRect(0, 0, w, h, Math.min(12, h / 2)); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.55)';
+    if (largo === 0) {                                   // una foto o un video
+      x.beginPath(); x.moveTo(8, h - 9); x.lineTo(18, h - 22); x.lineTo(26, h - 13); x.lineTo(31, h - 18); x.lineTo(36, h - 9); x.fill();
+      x.beginPath(); x.arc(30, 12, 4, 0, 6.2832); x.fill();
+    } else {                                             // el texto, borroso: rayitas
+      const filas = Math.max(1, Math.round((h - 14) / 14)), al = azar(k);
+      for (let f = 0; f < filas; f++) {
+        const lw = (w - 20) * (f === filas - 1 && filas > 1 ? 0.45 + al() * 0.4 : 0.75 + al() * 0.25);
+        x.beginPath(); x.roundRect(10, 9 + f * 14, Math.max(lw, 8), 7, 3.5); x.fill();
+      }
+    }
+    TN.sprites.set(k, c);
+    return c;
+  }
+
+  function spriteTexto(g) {          // un globo legible: con su texto, hasta 3 renglones
+    if (g.sp) return g.sp;
+    const c = document.createElement('canvas'), x = c.getContext('2d'), e = 2, fs = 15, maxw = 230;
+    x.font = `${fs}px system-ui, sans-serif`;
+    const palabras = (g.t || '').split(/\s+/), lineas = [];
+    let l = '';
+    for (const p of palabras) { const pr = l ? l + ' ' + p : p; if (x.measureText(pr).width > maxw && l) { lineas.push(l); l = p; } else l = pr; }
+    if (l) lineas.push(l);
+    if (lineas.length > 3) { lineas.length = 3; lineas[2] = lineas[2].replace(/\s*\S*$/, '') + '…'; }
+    const w = Math.max(60, Math.min(maxw, Math.max(...lineas.map((z) => x.measureText(z).width)))) + 24, h = lineas.length * 20 + 18;
+    c.width = (w + 8) * e; c.height = (h + 8) * e;
+    const y = c.getContext('2d'); y.scale(e, e); y.translate(4, 4);
+    const [r, gg, b] = COLOR[g.r];
+    y.fillStyle = g.q === 'S' ? `rgb(${r * 0.45 | 0},${gg * 0.45 | 0},${b * 0.45 | 0})` : `rgb(${r * 0.62 | 0},${gg * 0.62 | 0},${b * 0.62 | 0})`;
+    y.beginPath(); y.roundRect(0, 0, w, h, 14); y.fill();
+    y.strokeStyle = 'rgba(255,255,255,.35)'; y.lineWidth = 1; y.stroke();
+    y.fillStyle = '#fff'; y.font = `${fs}px system-ui, sans-serif`; y.textBaseline = 'top';
+    lineas.forEach((z, k) => y.fillText(z, 12, 9 + k * 20));
+    g.sp = c; g.w = w + 8; g.h = h + 8;
+    return c;
+  }
+
+  const escala = (z) => 0.08 / (z + 0.06);                // perspectiva: lejos chiquito, al pasar grande
+  const escalaL = (z) => 0.22 / (z + 0.11);             // los legibles: más grandes, para alcanzar a leerlos
+  const opac = (z) => Math.min(1, (1 - z) / 0.18) * Math.min(1, z / 0.05);
+
+  function dibujarTunel() {
+    const T_ = TN, cx = W / 2, cy = H * 0.42, R0 = Math.min(W, H) * 0.5;
+    // la ventana de globos que tiene delante: s entre cam-PROF y cam (búsqueda binaria; están en orden)
+    const busca = (x) => { let a = 0, b = T_.n; while (a < b) { const m = (a + b) >> 1; if (T_.s[m] < x) a = m + 1; else b = m; } return a; };
+    const i0 = busca(T_.cam - PROF), i1 = busca(T_.cam);
+    let dib = 0;
+    for (let i = i0 - (i0 % T_.paso); i < i1; i += T_.paso) {
+      if (i < i0) continue;
+      const z = (T_.cam - T_.s[i]) / PROF, sc = escala(z), a = opac(z);
+      if (a <= 0.01) continue;
+      const vv = T_.v[i], sp = sprite((vv >> 10) & 3, (vv >> 12) & 1, vv >> 13), w = sp.width / 2 * sc, h = sp.height / 2 * sc;
+      const x = cx + T_.X[i] * R0 * sc * 1.6, y = cy + T_.Y[i] * R0 * sc * 1.3;
+      if (x + w / 2 < 0 || x - w / 2 > W || y + h / 2 < 0 || y - h / 2 > H) continue;
+      ctx.globalAlpha = a * 0.6;
+      ctx.drawImage(sp, x - w / 2, y - h / 2, w, h);
+      T_.visto[i] = 1; dib++;
+    }
+    T_.maxDib = Math.max(T_.maxDib || 0, dib);
+    // los legibles, encima (viajan en una ventana más honda: se alcanzan a leer un poquito más)
+    for (const g of T_.leg) {
+      const z = (T_.cam - g.s) / PROF_LEG;
+      if (z <= 0 || z >= 1) continue;
+      const sc = escalaL(z), a = opac(z);
+      const sp = g.t ? spriteTexto(g) : sprite(['ig', 'wa', 'tt'].indexOf(g.r), g.q === 'S' ? 1 : 0, g.largo || 3);
+      const w = (g.t ? g.w : sp.width / 2) * sc, h = (g.t ? g.h : sp.height / 2) * sc;
+      const x = cx + g.X * R0 * sc * 1.6, y = cy + g.Y * R0 * sc * 1.3;
+      ctx.globalAlpha = a;
+      ctx.drawImage(sp, x - w / 2, y - h / 2, w, h);
+      if (g.t && sc > 0.8 && !g.ultimo) T_.legVistos.add(g.p);
+    }
+    // el primer mensaje de todos: llega al final y se queda quieto, arriba, donde va a nacer la primera estrella
+    const p = T_.primero;
+    if (p) {
+      const llegada = Math.max(0, 1 - T_.cam / (PROF_LEG * 2));   // 0 → 1 en el último tramo del viaje
+      if (llegada > 0) {
+        const sp = spriteTexto(p), enc = T_.llega ? Math.max(0, 1 - (performance.now() - T_.llega) / 900) : 1;
+        const sc = (0.15 + 0.85 * llegada * llegada) * (0.15 + 0.85 * enc);
+        const w = p.w * sc, h = p.h * sc, y = cy + (H * 0.3 - cy) * llegada;
+        ctx.globalAlpha = Math.min(1, llegada * 2) * (T_.llega ? enc : 1);
+        ctx.drawImage(sp, cx - w / 2, y - h / 2, w, h);
+        if (T_.llega && enc < 0.5) {                     // se encoge hasta volverse la estrella
+          ctx.globalAlpha = 1 - enc * 2; ctx.fillStyle = 'rgb(255,214,232)';
+          ctx.beginPath(); ctx.arc(cx, H * 0.3, 7, 0, 6.2832); ctx.fill();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function tunel() {
+    TN = prepararTunel();
+    tablero.hidden = false; saltarBtn.hidden = false; relato.innerHTML = '';
+    const tf = q.get('tunel');                            // ?tunel=0.3: congelado en ese punto del viaje (para la foto)
+    const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+    const ult = TN.ultimo;
+    contar(dias[Math.min(ult.dia, dias.length - 1)]);
+    $('#fechaCorre').textContent = `${ult.fecha} · ${ult.hora}`;
+    return new Promise((res) => {
+      let t0 = 0;
+      const pausa = reducido ? 0 : 1300;
+      const paso = (ts) => {
+        if (!TN) return;
+        if (!t0) t0 = ts;
+        if (TN.tAnt) { const dt = ts - TN.tAnt; TN.dts.push(dt); TN.frames++; }
+        TN.tAnt = ts;
+        // si el teléfono no da (cuadros de más de 26 ms seguidos), se dibuja 1 de cada 2, 4, 8 globos
+        // (dos tramos de 30 cuadros lentos seguidos; el arranque no cuenta: ahí se pre-dibujan los globos)
+        if (TN.frames > 30 && TN.frames % 30 === 0 && TN.paso < 8) {
+          const lento = TN.dts.slice(-30).sort((a, b) => a - b)[15] > 26;
+          TN.lentos = lento ? (TN.lentos || 0) + 1 : 0;
+          if (TN.lentos >= 2) { TN.paso *= 2; TN.lentos = 0; }
+        }
+        const u = tf != null ? Number(tf) : saltado || reducido ? 1 : Math.min(Math.max((ts - t0 - pausa) / TN.seg, 0), 1);
+        TN.cam = TN.cam0 * (1 - ease(u));
+        // la fecha y las cuentas corren hacia atrás con la cámara
+        if (u > 0 && u < 1) {
+          let a = 0, b = TN.n; while (a < b) { const m = (a + b) >> 1; if (TN.s[m] < TN.cam) a = m + 1; else b = m; }
+          const dia = Math.min(TN.v[Math.max(a - 1, 0)] & 1023, dias.length - 1);
+          if (dia !== TN.diaAnt) {
+            TN.diaAnt = dia;
+            const e = (especiales.get(dias[dia].f) || []).find((x) => x.titulo !== 'Un 30 más');
+            if (e) { TN.titulo = e.titulo; TN.tTitulo = ts; }
+            contar(dias[dia]);
+          }
+          if (TN.titulo && ts - TN.tTitulo < 1100) $('#fechaCorre').textContent = `${larga(dias[TN.diaAnt].f)} · ${TN.titulo}`;
+        }
+        if (tf != null) { requestAnimationFrame(paso); return; }
+        if (u >= 1) {
+          contar(dias[0]);
+          $('#fechaCorre').textContent = `${TN.primero.fecha} · ${TN.primero.hora}`;
+          saltarBtn.hidden = true;
+          const fin = () => {
+            TN.llega = performance.now();
+            setTimeout(() => { estadisticas = resumenTunel(); TN = null; tablero.hidden = true; saltado = false; res(); }, reducido ? 0 : 950);
+          };
+          if (saltado || reducido) fin(); else setTimeout(fin, 1400);   // el primer mensaje se deja leer
+          return;
+        }
+        requestAnimationFrame(paso);
+      };
+      requestAnimationFrame(paso);
+    });
+  }
+
+  let estadisticas = null;
+  function resumenTunel() {
+    const d = TN.dts.slice(5).sort((a, b) => a - b), med = d[d.length >> 1] || 0, p95 = d[Math.floor(d.length * 0.95)] || 0;
+    let pasaron = 0; for (let i = 0; i < TN.n; i++) pasaron += TN.visto[i];
+    return { globos: TN.n, pasaron, paso: TN.paso, cuadros: TN.frames, ms_mediana: Math.round(med * 10) / 10,
+      ms_p95: Math.round(p95 * 10) / 10, max_por_cuadro: TN.maxDib, legibles_vistos: TN.legVistos.size, legibles: TN.leg.length - 1 };
   }
 
   // ---------- el relato: la estrella cero, la primera estrella y el cielo que se llena ----------
@@ -561,7 +763,7 @@
     entrada.hidden = true; cielo.hidden = false;
     medir(); requestAnimationFrame(bucle);
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
-      estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }) };
+      estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas };
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
@@ -582,14 +784,23 @@
       }
       return;
     }
-    const cero = grupos[0].dias.find((d) => d.f === '2024-12-14') || grupos[0].dias[0];
-    visibleHasta = -1; foco = cero ? { d: cero } : null;           // la estrella cero primero
-    await decir(T().cero, true);
-    if (foco) foco.vuela = performance.now();
-    await espera(reducido ? 0 : 500);
-    visibleHasta = 0; foco = { d: dias[0] };                         // el primer mensaje
+    // clave → el túnel (del más reciente al primero) → la primera estrella + el título → «pero antes de eso…» la estrella cero → se llena
+    visibleHasta = -2;
+    if (D.tunel) await tunel();
+    if (q.has('tunel')) return;                                      // ?tunel=…: solo la foto del túnel
+    visibleHasta = 0; foco = { d: dias[0] };                         // el primer mensaje, ya estrella
+    if (q.has('medir') && estadisticas) {    // ?medir: cómo le fue al teléfono con el túnel (para probarlo en el suyo)
+      const e = estadisticas;
+      await decir([['chica', `túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95})`]], true);
+    }
     await decir(T().primera, true);
     foco.vuela = performance.now(); relato.innerHTML = '';
+    await espera(reducido ? 0 : 1000);
+    const cero = grupos[0].dias.find((d) => d.f === '2024-12-14') || grupos[0].dias[0];
+    foco = cero ? { d: cero } : null;
+    await decir(T().cero, true);
+    if (foco) foco.vuela = performance.now();
+    relato.innerHTML = '';
     await espera(reducido ? 0 : 1100);
     llenar();
   }
