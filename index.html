@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05061a">
+<meta name="robots" content="noindex">
+<title>el mismo cielo ✨</title>
+<meta property="og:title" content="el mismo cielo ✨">
+<meta property="og:description" content="para Sara">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main id="entrada" class="entrada">
+  <form id="formClave" novalidate autocomplete="off">
+    <p class="astro" aria-hidden="true">✦</p>
+    <h1>para Sara</h1>
+    <label for="clave">la clave de siempre:<br><strong>el día de la confesión</strong></label>
+    <input id="clave" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ddmmaaaa" maxlength="14">
+    <p class="ayuda">solo números · día, mes y año</p>
+    <button type="submit" id="abrir">abrir</button>
+    <p id="aviso" class="aviso" role="status" aria-live="polite"></p>
+  </form>
+</main>
+
+<section id="cielo" class="cielo" hidden>
+  <canvas id="lienzo" aria-label="un cielo con una estrella por cada día desde el primer mensaje"></canvas>
+
+  <div id="relato" class="relato" aria-live="polite"></div>
+
+  <div id="tablero" class="tablero" hidden>
+    <p id="fechaCorre" class="fecha-corre"></p>
+    <div class="contadores">
+      <span class="red ig"><i></i><b id="nIg">0</b><small>Instagram</small></span>
+      <span class="red wa"><i></i><b id="nWa">0</b><small>WhatsApp</small></span>
+      <span class="red tt"><i></i><b id="nTt">0</b><small>TikTok</small></span>
+    </div>
+    <p class="total"><b id="nTotal">0</b> mensajes</p>
+  </div>
+
+  <button id="saltar" class="saltar" type="button" hidden>saltar ›</button>
+
+  <nav id="barra" class="barra" hidden>
+    <button id="volver" type="button" hidden>‹ todo el cielo</button>
+    <p id="pista" class="pista">toca un mes para acercarte</p>
+    <button id="jugar" type="button" hidden>jugar ✦</button>
+    <button id="alFinal" type="button" hidden>final ✦</button>
+  </nav>
+
+  <section id="final" class="final" hidden aria-live="polite">
+    <div class="final-in">
+      <blockquote id="fAntes" class="f-antes linea"></blockquote>
+      <blockquote id="fCita" class="f-cita linea"></blockquote>
+      <h2 id="fTitulo" class="f-titulo linea"></h2>
+      <p id="fCuenta" class="f-cuenta linea"></p>
+      <div id="fMensaje" class="f-mensaje linea"></div>
+      <p id="fFirma" class="f-firma linea"></p>
+      <h3 id="fPaginas" class="f-paginas linea"></h3>
+      <div id="tarjetas" class="tarjetas linea"></div>
+      <button id="volverFinal" class="siguiente linea" type="button"></button>
+    </div>
+  </section>
+
+  <article id="juego" class="ficha juego" hidden aria-live="polite">
+    <p id="ronda" class="especial"></p>
+    <h2 id="pregunta"></h2>
+    <blockquote id="dicho" class="cita"></blockquote>
+    <div id="opciones" class="opciones"></div>
+    <p id="respuesta" class="cifras" hidden></p>
+    <button id="siguiente" class="siguiente" type="button" hidden>siguiente ›</button>
+  </article>
+
+  <article id="ficha" class="ficha" hidden role="dialog" aria-modal="false" aria-labelledby="fichaFecha">
+    <button id="cerrarFicha" class="cerrar" type="button" aria-label="cerrar">×</button>
+    <p id="fichaEspecial" class="especial" hidden></p>
+    <h2 id="fichaFecha"></h2>
+    <blockquote id="fichaCita" class="cita" hidden></blockquote>
+    <div id="fichaGuino" class="guino" hidden></div>
+    <blockquote id="fichaFrase" class="frase" hidden></blockquote>
+    <p id="fichaCifras" class="cifras"></p>
+  </article>
+</section>
+<script src="pagina.js"></script>
+</body>
+</html>

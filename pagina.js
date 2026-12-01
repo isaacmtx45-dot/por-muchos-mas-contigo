@@ -1,0 +1,598 @@
+// El mismo cielo — una estrella por cada día desde el primer mensaje (26-mar-2025), para Sara.
+// Todo el contenido viene cifrado en datos/h.bin: sal (16) | iv (12) | AES-256-GCM, llave PBKDF2-SHA256 de 310 000
+// iteraciones sobre los dígitos de la clave (la misma de siempre). La clave se pide siempre; no se guarda.
+// Los textos y las cifras los arma herramientas/preparar.py; aquí solo se dibujan.
+'use strict';
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const q = new URLSearchParams(location.search);
+  const DEV = q.has('dev');            // solo en el sitio de prueba local: lee datos/dev.json sin cifrar
+  const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fmt = (n) => Number(n).toLocaleString('es-CO');
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const COLOR = { ig: [255, 126, 182], wa: [94, 230, 160], tt: [111, 214, 255] };
+  const RED = { ig: 'Instagram', wa: 'WhatsApp', tt: 'TikTok' };
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const entrada = $('#entrada'), form = $('#formClave'), campo = $('#clave'), aviso = $('#aviso'), boton = $('#abrir');
+  const cielo = $('#cielo'), lienzo = $('#lienzo'), ctx = lienzo.getContext('2d');
+  const relato = $('#relato'), tablero = $('#tablero'), saltarBtn = $('#saltar');
+  const barra = $('#barra'), volverBtn = $('#volver'), pista = $('#pista');
+  const ficha = $('#ficha');
+
+  // ---------- la clave ----------
+  const bin = DEV ? null : fetch('datos/h.bin', { cache: 'no-store' }).then((r) => {
+    if (!r.ok) throw new Error('datos ' + r.status);
+    return r.arrayBuffer();
+  });
+  if (bin) bin.catch(() => {});
+
+  async function descifrar(clave) {
+    if (DEV) return (await fetch('datos/dev.json', { cache: 'no-store' })).json();
+    const buf = new Uint8Array(await bin);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
+    const llave = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: buf.slice(0, 16), iterations: 310000, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(16, 28) }, llave, buf.slice(28));
+    return JSON.parse(new TextDecoder().decode(claro));
+  }
+
+  function avisar(t) {
+    aviso.textContent = t;
+    form.classList.remove('tiembla'); void form.offsetWidth; form.classList.add('tiembla');
+  }
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const c = campo.value.replace(/\D/g, '');
+    if (!c && !DEV) { avisar('escribe la fecha, solo números'); return; }
+    boton.disabled = true; boton.textContent = 'abriendo…'; aviso.textContent = '';
+    let datos;
+    try { datos = await descifrar(c); } catch (e) {
+      boton.disabled = false; boton.textContent = 'abrir';
+      avisar(e && e.name === 'OperationError' ? 'casi… inténtalo otra vez' : 'no se pudo cargar, revisa el internet y vuelve a intentar 🙏');
+      return;
+    }
+    campo.blur();
+    empezar(datos);
+  });
+
+  // ---------- los datos, a la forma del cielo ----------
+  let D, dias = [], porFecha = new Map(), grupos = [], maxN = 1, hasta = '', especiales = new Map();
+  const fechaDe = (s) => { const [a, m, d] = s.split('-').map(Number); return { a, m, d }; };
+  const larga = (s) => { const f = fechaDe(s); return `${f.d} de ${MESES[f.m - 1]} de ${f.a}`; };
+  const quien = (x) => (x === 'S' ? 'tú' : 'yo');
+
+  function preparar(datos) {
+    D = datos;
+    hasta = Object.values(D.hasta).sort().pop().slice(0, 10);
+    for (const e of D.especiales) {
+      if (!especiales.has(e.fecha)) especiales.set(e.fecha, []);
+      especiales.get(e.fecha).push(e);
+    }
+    let ac = { ig: 0, wa: 0, tt: 0 };
+    D.dias.forEach(([f, ig, wa, tt], i) => {
+      ac = { ig: ac.ig + ig, wa: ac.wa + wa, tt: ac.tt + tt };
+      const d = { f, ig, wa, tt, n: ig + wa + tt, i, ac, esp: especiales.get(f) || null, gu: (D.guinos || {})[f] || null };
+      dias.push(d); porFecha.set(f, d);
+      maxN = Math.max(maxN, d.n);
+    });
+    // los días de antes del primer mensaje (la estrella cero, el cumpleaños de Rubén) van juntos en «antes»
+    const antes = D.especiales.filter((e) => e.fecha < D.inicio)
+      .map((e) => ({ f: e.fecha, ig: 0, wa: 0, tt: 0, n: 0, i: -1, ac: { ig: 0, wa: 0, tt: 0 }, esp: especiales.get(e.fecha), antes: true }));
+    antes.forEach((d) => porFecha.set(d.f, d));
+    grupos = [{ clave: 'antes', etiqueta: 'antes', dias: antes }];
+    for (const d of dias) {
+      const k = d.f.slice(0, 7);
+      if (grupos[grupos.length - 1].clave !== k) {
+        const f = fechaDe(d.f);
+        grupos.push({ clave: k, etiqueta: `${MES3[f.m - 1]} ${String(f.a).slice(2)}`, dias: [] });
+      }
+      grupos[grupos.length - 1].dias.push(d);
+    }
+    // dentro de cada mes, espiral de girasol: el día 1 al centro, los demás hacia afuera, parejos
+    grupos.forEach((g, gi) => {
+      const n = Math.max(g.dias.length, 2), al = azar(gi + 7), giro = al() * 6.2832;  // un solo giro por mes: si no, se pierde lo parejo
+      g.dias.forEach((d, k) => {
+        const r = Math.sqrt((k + 1.2) / (n + 1.2)), th = giro + k * 2.399963;   // +1.2: que el día 1 y el 2 no queden pegados
+        d.ux = r * Math.cos(th) + (al() - 0.5) * 0.03; d.uy = r * Math.sin(th) + (al() - 0.5) * 0.03;
+        d.fase = al() * 6.28; d.g = gi;
+      });
+    });
+  }
+
+  function azar(s) { // mulberry32: el mismo cielo cada vez
+    return () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  // ---------- el lienzo ----------
+  let W = 0, H = 0, dpr = 1, R = 20;
+  const vista = { s: 1, x: 0, y: 0 };            // transformación actual (zoom)
+  let anim = null, zoomG = -1, visibleHasta = -2, tiempo0 = performance.now(), seleccion = null, foco = null;
+
+  function medir() {
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = cielo.clientWidth; H = cielo.clientHeight;
+    lienzo.width = Math.round(W * dpr); lienzo.height = Math.round(H * dpr);
+    const cols = W > H * 1.15 ? 6 : 4, filas = Math.ceil(grupos.length / cols);
+    const arriba = 64, abajo = 150, cw = W / cols, ch = (H - arriba - abajo) / filas, al = azar(99);
+    R = Math.min(cw, ch) * 0.36;
+    grupos.forEach((g, i) => {
+      const c = i % cols, f = Math.floor(i / cols);
+      g.cx = cw * (c + 0.5) + (al() - 0.5) * cw * 0.16;
+      g.cy = arriba + ch * (f + 0.5) + (al() - 0.5) * ch * 0.12;
+      g.r = g.clave === 'antes' ? R * 0.45 : R;
+    });
+    if (zoomG >= 0) Object.assign(vista, objetivo(zoomG));
+  }
+
+  function objetivo(gi) {
+    const g = grupos[gi], alto = H - 64 - 40, rz = Math.min(W * 0.42, alto * 0.42);
+    const s = rz / g.r;
+    return { s, x: W / 2 - g.cx * s, y: 64 + alto * 0.46 - g.cy * s };
+  }
+
+  const pos = (d) => { const g = grupos[d.g]; return [g.cx + d.ux * g.r, g.cy + d.uy * g.r]; };
+
+  function radio(d) {
+    const base = d.n ? 1.1 + 2.5 * Math.sqrt(Math.log10(1 + d.n) / Math.log10(1 + maxN)) : 0.9;
+    return (d.esp ? base + 1.2 : base) * Math.min(Math.max(vista.s * 0.42, 1), 4.2);
+  }
+
+  function color(d) {
+    if (!d.n) return [210, 214, 255];
+    const c = [0, 0, 0];
+    for (const r of ['ig', 'wa', 'tt']) for (let k = 0; k < 3; k++) c[k] += COLOR[r][k] * d[r] / d.n;
+    return c.map((v) => Math.round(v * 0.75 + 255 * 0.25));
+  }
+
+  function dibujar(t) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    // estrellitas de fondo, quietas
+    const al = azar(3);
+    ctx.fillStyle = '#ffffff';
+    for (let k = 0; k < 140; k++) { ctx.globalAlpha = 0.05 + al() * 0.12; ctx.fillRect(al() * W, al() * H, 1, 1); }
+    ctx.globalAlpha = 1;
+    const enZoom = zoomG >= 0;
+    // nombres de los meses (solo en el cielo entero)
+    if (vista.s < 1.6 && finalEl.hidden) {
+      ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#b9b3d6';
+      ctx.globalAlpha = Math.max(0, 1 - (vista.s - 1) * 1.6) * 0.7;
+      grupos.forEach((g) => {
+        if (g.dias.length && (g.clave === 'antes' ? visibleHasta >= -1 : g.dias[0].i <= visibleHasta)) {
+          ctx.fillText(g.etiqueta, g.cx * vista.s + vista.x, (g.cy + g.r + 13) * vista.s + vista.y);
+        }
+      });
+      ctx.globalAlpha = 1;
+    }
+    for (const g of grupos) {
+      for (const d of g.dias) {
+        if (d.antes ? visibleHasta < -1 : d.i > visibleHasta) continue;
+        const [px, py] = pos(d);
+        let x = px * vista.s + vista.x, y = py * vista.s + vista.y, r = radio(d);
+        if (foco && foco.d === d) {     // la estrella de la que se está hablando: grande en el centro, y luego vuela a su sitio
+          const k = foco.vuela ? Math.min((t + tiempo0 - foco.vuela) / 1100, 1) : 0, e = 1 - Math.pow(1 - k, 3);
+          x = W / 2 + (x - W / 2) * e; y = H * 0.3 + (y - H * 0.3) * e; r = 7 + (r - 7) * e;
+          if (k >= 1) foco = null;
+        }
+        if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+        const [cr, cg, cb] = color(d);
+        let a = d.n || d.antes ? 0.75 + 0.25 * Math.sin(t / 900 + d.fase) : 0.16;
+        if (d.f > hasta && !d.antes) a = 0.08;
+        if (enZoom && d.g !== zoomG) a *= 0.25;
+        if (d.esp) {
+          const h = r * (4.2 + Math.sin(t / 700 + d.fase)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
+          gr.addColorStop(0, `rgba(255,224,138,${0.55 * a})`); gr.addColorStop(1, 'rgba(255,224,138,0)');
+          ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, h, 0, 6.2832); ctx.fill();
+        }
+        if (d.gu) simbolo(d.gu.tipo, x, y, r, a, t + d.fase * 1000);
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},${a})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+        if (d === seleccion) {
+          ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 6.2832); ctx.stroke();
+        }
+      }
+    }
+    if (J && D.juego && D.juego.length) dibujarCorazon(t);
+  }
+
+  // A · el símbolo de cada página que ella ya recibió, alrededor de su estrella (la estrella hace de centro)
+  function simbolo(tipo, x, y, r, a, t) {
+    const s = Math.min(Math.max(r, 1.6), 9);
+    ctx.save(); ctx.translate(x, y);
+    if (tipo === 'flor' || tipo === 'petalos') {          // flor amarilla / flor rosada que gira despacito
+      const n = tipo === 'flor' ? 8 : 6, giro = tipo === 'petalos' ? t / 6000 : 0;
+      ctx.fillStyle = tipo === 'flor' ? `rgba(255,214,64,${a})` : `rgba(255,158,196,${a})`;
+      for (let k = 0; k < n; k++) {
+        ctx.save(); ctx.rotate(giro + k * 6.2832 / n);
+        ctx.beginPath(); ctx.ellipse(0, -s * 1.9, s * 0.75, s * 1.15, 0, 0, 6.2832); ctx.fill();
+        ctx.restore();
+      }
+    } else if (tipo === 'globo') {                         // un globo de WhatsApp arriba a la derecha
+      const w = s * 3.4, h = s * 2.3, bx = s * 1.2, by = -s * 1.4 - h;
+      ctx.fillStyle = `rgba(94,230,160,${a * 0.9})`;
+      ctx.beginPath(); ctx.roundRect(bx, by, w, h, s * 0.7); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(bx + s * 0.4, by + h - 0.5); ctx.lineTo(bx - s * 0.2, by + h + s * 0.7); ctx.lineTo(bx + s * 1.3, by + h - 0.5); ctx.fill();
+      ctx.fillStyle = `rgba(5,6,26,${a * 0.8})`;
+      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(bx + w * (0.28 + 0.22 * k), by + h / 2, s * 0.24, 0, 6.2832); ctx.fill(); }
+    } else if (tipo === 'historia') {                      // el aro de una historia
+      const g = ctx.createLinearGradient(-s * 2.4, s * 2.4, s * 2.4, -s * 2.4);
+      g.addColorStop(0, `rgba(255,190,90,${a})`); g.addColorStop(0.5, `rgba(255,90,140,${a})`); g.addColorStop(1, `rgba(190,110,255,${a})`);
+      ctx.strokeStyle = g; ctx.lineWidth = Math.max(1, s * 0.45);
+      ctx.beginPath(); ctx.arc(0, 0, s * 2.3, 0, 6.2832); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function bucle(t) {
+    if (anim) {
+      const k = Math.min((t - anim.t0) / anim.dur, 1), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      vista.s = anim.de.s + (anim.a.s - anim.de.s) * e;
+      vista.x = anim.de.x + (anim.a.x - anim.de.x) * e;
+      vista.y = anim.de.y + (anim.a.y - anim.de.y) * e;
+      if (k >= 1) anim = null;
+    }
+    dibujar(t - tiempo0);
+    requestAnimationFrame(bucle);
+  }
+
+  function irA(a, dur = 700) {
+    anim = { t0: performance.now(), dur: reducido || q.has('saltar') ? 1 : dur, de: { ...vista }, a };
+  }
+
+  // ---------- el relato: la estrella cero, la primera estrella y el cielo que se llena ----------
+  function decir(lineas, conToque) {
+    relato.innerHTML = '';
+    lineas.forEach(([cls, txt], k) => {
+      const p = document.createElement('p'); p.className = 'linea ' + cls; p.textContent = txt;
+      relato.appendChild(p);
+      setTimeout(() => p.classList.add('ve'), reducido ? 0 : 250 + k * 700);
+    });
+    if (!conToque) return Promise.resolve();
+    const p = document.createElement('p'); p.className = 'linea toca'; p.textContent = 'toca para seguir';
+    relato.appendChild(p);
+    setTimeout(() => p.classList.add('ve'), reducido ? 0 : 400 + lineas.length * 700);
+    return new Promise((res) => {
+      const f = () => { cielo.removeEventListener('click', f); res(); };
+      setTimeout(() => cielo.addEventListener('click', f), reducido ? 0 : 600);
+    });
+  }
+
+  // Los textos del relato viven en preparar.py (TEXTOS → D.textos, ya llenos y con las citas comprobadas).
+  // Lo de aquí es solo el respaldo por si un datos viejo no los trae.
+  const T = () => {
+    const t = D.textos || {}, ig = D.primeras.ig, Q = (x) => (x === 'S' ? 'Tú' : 'Yo');
+    return {
+      cero: t.cero || [['chica', '14 de diciembre de 2024'], ['grande', 'los 15 de Crysthel'], ['dice', 'la primera vez que te vi']],
+      primera: t.primera || [['chica', `${larga(ig.fecha)} · en Instagram`], ['dice', `${Q(ig.quien)}: «${ig.texto}»`], ['grande', 'desde aquí empezó todo']],
+      red: (r) => (t.red && t.red[r]) || [['chica', `${larga(D.primeras[r].fecha)} · la primera vez en ${RED[r]}`]],
+    };
+  };
+
+  let llenando = false, saltado = false;
+
+  async function llenar() {
+    llenando = true; tablero.hidden = false; saltarBtn.hidden = false; relato.innerHTML = '';
+    const ultimo = dias.findIndex((d) => d.f > hasta), fin = (ultimo < 0 ? dias.length : ultimo) - 1;
+    const pausas = new Map();
+    for (const r of ['wa', 'tt']) if (D.primeras[r]) { const d = porFecha.get(D.primeras[r].fecha); if (d) pausas.set(d.i, r); }
+    const total = reducido ? 0 : 13000, paso = total / Math.max(fin, 1);
+    let i = 0;
+    while (i <= fin && !saltado) {
+      visibleHasta = i; contar(dias[i]);
+      if (pausas.has(i) && !reducido) {
+        const r = pausas.get(i); pausas.delete(i);
+        const ls = T().red(r);
+        await decir(ls, false); await espera(1900 + ls.length * 700); relato.innerHTML = '';
+      }
+      i++;
+      if (paso) await espera(paso);
+    }
+    visibleHasta = dias.length - 1; contar(dias[fin]);
+    saltarBtn.hidden = true; llenando = false;
+    explorar();
+  }
+
+  function contar(d) {
+    $('#fechaCorre').textContent = larga(d.f);
+    $('#nIg').textContent = fmt(d.ac.ig); $('#nWa').textContent = fmt(d.ac.wa); $('#nTt').textContent = fmt(d.ac.tt);
+    $('#nTotal').textContent = fmt(d.ac.ig + d.ac.wa + d.ac.tt);
+  }
+
+  saltarBtn.addEventListener('click', (e) => { e.stopPropagation(); saltado = true; });
+
+  // ---------- explorar: tocar un mes, tocar una estrella ----------
+  let explorando = false, vioFinal = false;
+  const alFinalBtn = $('#alFinal'), finalEl = $('#final');
+
+  // qué botones se ven arriba, según dónde esté: un solo sitio para decidirlo
+  function botones() {
+    const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = !finalEl.hidden;
+    barra.hidden = !explorando || enFinal;
+    volverBtn.hidden = !enZoom;
+    jugarBtn.hidden = !hayJuego || enZoom || jugando;
+    alFinalBtn.hidden = !vioFinal || enZoom || jugando;
+    tablero.hidden = enZoom || jugando || enFinal;
+    if (!enZoom && !jugando) pista.textContent = vioFinal ? 'toca un mes' : 'toca un mes para acercarte';
+  }
+
+  function explorar() {
+    explorando = true;
+    $('#fechaCorre').textContent = `desde el ${larga(dias[0].f)}`;
+    botones();
+  }
+
+  function acercar(gi) {
+    zoomG = gi; cerrarFicha(); irA(objetivo(gi));
+    botones();
+    pista.textContent = grupos[gi].clave === 'antes' ? 'antes del primer mensaje' : `${MESES[fechaDe(grupos[gi].dias[0].f).m - 1]} de ${fechaDe(grupos[gi].dias[0].f).a}`;
+    history.pushState({ zoom: gi }, '');
+  }
+
+  function alejar(desdeHistoria) {
+    if (zoomG < 0) return;
+    zoomG = -1; cerrarFicha(); irA({ s: 1, x: 0, y: 0 });
+    botones();
+    if (!desdeHistoria && history.state && history.state.zoom != null) history.back();
+  }
+  volverBtn.addEventListener('click', (e) => { e.stopPropagation(); alejar(false); });
+  addEventListener('popstate', () => { if (zoomG >= 0) alejar(true); });
+
+  function abrirFicha(d) {
+    seleccion = d;
+    const esp = d.esp || [];
+    const ftit = $('#fichaEspecial');
+    ftit.hidden = !esp.length;
+    ftit.textContent = esp.map((e) => e.titulo).join(' · ');
+    $('#fichaFecha').textContent = larga(d.f);
+    const conCita = esp.find((e) => e.cita), cita = $('#fichaCita');
+    cita.hidden = !conCita;
+    if (conCita) cita.innerHTML = `«${esc(conCita.cita.texto)}»<small>${quien(conCita.cita.quien)}, ${conCita.cita.hora.slice(11)}</small>`;
+    const gEl = $('#fichaGuino');
+    gEl.hidden = !d.gu;
+    if (d.gu) { gEl.className = 'guino g-' + d.gu.tipo; gEl.innerHTML = guino(d.gu); }
+    const fr = D.frase_del_dia[d.f], frase = $('#fichaFrase');
+    const mostrar = fr && !d.gu && !(conCita && fr.texto.includes(conCita.cita.texto));
+    frase.hidden = !mostrar;
+    if (mostrar) frase.innerHTML = `«${esc(fr.texto)}»<small>${quien(fr.quien)} · ${fr.hora}${fr.red ? ' · ' + RED[fr.red] : ''}</small>`;
+    const cif = $('#fichaCifras');
+    if (d.antes) cif.textContent = 'antes de que habláramos por aquí';
+    else if (d.f > hasta) cif.textContent = 'este día todavía no llega';
+    else if (!d.n) cif.textContent = 'ese día no hablamos, pero el cielo era el mismo';
+    else {
+      const partes = ['ig', 'wa', 'tt'].filter((r) => d[r]).map((r) => `<span class="${r}">${RED[r]} ${fmt(d[r])}</span>`);
+      const rec = esp.find((e) => e.mensajes) ? ' · el récord' : '';
+      cif.innerHTML = `<b>${fmt(d.n)}</b> mensajes${rec}<br>${partes.join(' · ')}`;
+    }
+    ficha.hidden = false;
+    // que la estrella no quede debajo de la ficha ni pegada al borde: el cielo se corre lo justo
+    if (zoomG >= 0 && !d.antes) {
+      const v = anim ? anim.a : vista, [px, py] = pos(d), x = px * v.s + v.x, y = py * v.s + v.y;
+      const tope = ficha.getBoundingClientRect().top - 56;
+      const dy = y > tope ? tope - y : 0, dx = x < 56 ? 56 - x : x > W - 56 ? W - 56 - x : 0;
+      if (dx || dy) irA({ s: v.s, x: v.x + dx, y: v.y + dy }, 450);
+    }
+  }
+  // A · el guiño de cada página: un pedacito de cada una, con lo que ella dijo ese día
+  function guino(g) {
+    const citas = (ls) => `<blockquote class="cita">«${ls.map((l) => esc(l.texto)).join(' / ')}»<small>${quien(ls[0].quien)}, ${ls[0].hora}</small></blockquote>`;
+    const abrir = `<a class="g-abrir" href="${esc(g.url)}" target="_blank" rel="noopener">volver a abrirla ›</a>`;
+    if (g.tipo === 'flor') {
+      const p = Array.from({ length: 8 }, (_, k) => `<g transform="rotate(${k * 45})"><ellipse cx="0" cy="-22" rx="9" ry="15" style="--k:${k}"/></g>`).join('');
+      return `<svg class="g-vista" viewBox="-50 -50 100 100" aria-hidden="true"><path class="tallo" d="M0 8 C 4 30 -4 38 2 50"/>` +
+        `<g class="petalos">${p}</g><circle class="centro" r="11"/></svg>${citas(g.lineas)}${abrir}`;
+    }
+    if (g.tipo === 'petalos') {
+      const p = Array.from({ length: 6 }, (_, k) => `<g transform="rotate(${k * 60})"><ellipse cx="0" cy="-21" rx="10" ry="16" style="--k:${k}"/></g>`).join('');
+      const caen = Array.from({ length: 9 }, (_, k) => `<i style="--k:${k};left:${6 + k * 11}%"></i>`).join('');
+      return `<div class="g-vista"><div class="caen" aria-hidden="true">${caen}</div><svg viewBox="-50 -50 100 100" aria-hidden="true">` +
+        `<g class="petalos">${p}</g><circle class="centro" r="10"/></svg></div>${citas(g.lineas)}${abrir}`;
+    }
+    if (g.tipo === 'globo') {
+      const gl = g.lineas.map((l, k) => `<p class="wa-globo" style="--k:${k}">${esc(l.texto)}<small>${l.hora}</small></p>`).join('');
+      return `<div class="g-vista wa-chat">${gl}</div><p class="g-pie">tú, esa noche, por WhatsApp</p>${abrir}`;
+    }
+    if (g.tipo === 'historia') {
+      return `<div class="g-vista"><div class="historia"><div class="barras"><i></i><i></i><i></i></div>` +
+        `<p class="h-tit">felices tres meses</p><p class="h-num">${esc(g.cifra)}</p><p class="h-txt">${esc(g.cifra_txt)}</p></div>` +
+        `<div class="vale"><span class="vale-e">${g.vale_e}</span><p>${esc(g.vale)}</p><span class="sello">${esc(g.vale_txt)}</span></div></div>` +
+        `${citas(g.lineas)}${abrir}`;
+    }
+    return '';
+  }
+  function cerrarFicha() {
+    const corrida = !ficha.hidden && zoomG >= 0;
+    ficha.hidden = true; seleccion = null;
+    if (corrida) irA(objetivo(zoomG), 450);     // el mes vuelve a su sitio
+  }
+  $('#cerrarFicha').addEventListener('click', (e) => { e.stopPropagation(); cerrarFicha(); });
+  ficha.addEventListener('click', (e) => e.stopPropagation());
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ---------- el juego: 12 frases de toda la historia; cada respuesta enciende un punto del corazón ----------
+  const juegoEl = $('#juego'), jugarBtn = $('#jugar'), opciones = $('#opciones'), resp = $('#respuesta'), sig = $('#siguiente');
+  const PREG = { quien: '¿Quién lo dijo?', red: '¿En qué red fue?', cuando: '¿Antes o después de ser pétalos?' };
+  let J = null;
+
+  function corazon(k, n) {          // el punto k de n sobre un corazón, en la mitad de arriba (abajo va la tarjeta)
+    const t = 2 * Math.PI * k / n, alto = H - 64 - 300, u = Math.min(W * 0.8 / 32, alto * 0.9 / 29);
+    const cy = 64 + (alto - 29 * u) / 2 + 12 * u;
+    return [W / 2 + 16 * Math.pow(Math.sin(t), 3) * u,
+      cy - (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * u];
+  }
+
+  function dibujarCorazon(t) {
+    const n = D.juego.length, P = J.puntos;
+    if (J.activo) { ctx.fillStyle = 'rgba(5,6,26,.6)'; ctx.fillRect(0, 0, W, H); }
+    const base = J.activo ? 1 : 0.55;
+    ctx.lineWidth = 1.4; ctx.strokeStyle = `rgba(255,224,138,${0.65 * base})`;
+    ctx.beginPath();
+    P.forEach((p, k) => { const [x, y] = corazon(k, n); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    if (J.terminado) { const [x, y] = corazon(0, n); ctx.lineTo(x, y); }
+    ctx.stroke();
+    for (let k = 0; k < n; k++) {
+      const [x, y] = corazon(k, n), p = P[k];
+      if (!p) { if (J.activo) { ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(x, y, 3, 0, 6.2832); ctx.stroke(); } continue; }
+      const brillo = Math.min((t + tiempo0 - p.t) / 600, 1), r = (p.bien ? 5 : 4) * (0.6 + 0.4 * brillo);
+      const c = p.bien ? '255,224,138' : '214,214,236';
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+      gr.addColorStop(0, `rgba(${c},${0.5 * base})`); gr.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r * 4, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = `rgba(${c},${base})`; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    }
+  }
+
+  function jugar() {
+    alejar(false); cerrarFicha();
+    J = { k: 0, puntos: [], aciertos: 0, activo: true, terminado: false };
+    juegoEl.hidden = false; botones(); pista.textContent = '';
+    ronda();
+  }
+
+  function ronda() {
+    const r = D.juego[J.k];
+    $('#ronda').textContent = `ronda ${J.k + 1} de ${D.juego.length}`;
+    $('#pregunta').textContent = PREG[r.tipo];
+    const dicho = $('#dicho'); dicho.hidden = false; dicho.textContent = `«${r.texto}»`;
+    const ops = r.tipo === 'quien' ? [['S', 'tú'], ['I', 'yo']]
+      : r.tipo === 'red' ? [['ig', 'Instagram'], ['wa', 'WhatsApp'], ['tt', 'TikTok']] : [['antes', 'antes'], ['despues', 'después']];
+    const bien = r.tipo === 'quien' ? r.quien : r.tipo === 'red' ? r.red : (r.antes ? 'antes' : 'despues');
+    opciones.innerHTML = ''; opciones.hidden = false;
+    for (const [v, txt] of ops) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.dataset.v = v;
+      b.addEventListener('click', (e) => { e.stopPropagation(); responder(v, bien); });
+      opciones.appendChild(b);
+    }
+    resp.hidden = true; sig.hidden = true;
+  }
+
+  function responder(v, bien) {
+    const r = D.juego[J.k], ok = v === bien;
+    for (const b of opciones.children) {
+      b.disabled = true;
+      if (b.dataset.v === bien) b.classList.add('bien'); else if (b.dataset.v === v) b.classList.add('mal');
+    }
+    J.puntos.push({ bien: ok, t: performance.now() }); if (ok) J.aciertos++;
+    seleccion = porFecha.get(r.fecha) || null;
+    resp.innerHTML = `${ok ? '¡Sí!' : 'No…'} ${r.quien === 'S' ? 'Lo dijiste tú' : 'Lo dije yo'}, el ${larga(r.fecha)}, por ${RED[r.red]}` +
+      `${r.tipo === 'cuando' ? (r.antes ? ' (antes de ser pétalos)' : ' (ya éramos pétalos)') : ''}.` +
+      (r.pista ? `<br><span>${esc(r.pista)}</span>` : '');
+    resp.hidden = false; sig.hidden = false;
+    sig.textContent = J.k + 1 < D.juego.length ? 'siguiente ›' : 'ver la constelación';
+  }
+
+  sig.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (J.terminado) { salirDelJuego(); return; }
+    J.k++;
+    if (J.k < D.juego.length) { ronda(); return; }
+    J.terminado = true; seleccion = null;
+    $('#ronda').textContent = 'la constelación';
+    $('#pregunta').textContent = `acertaste ${J.aciertos} de ${D.juego.length}`;
+    $('#dicho').hidden = true; opciones.hidden = true;
+    resp.textContent = 'cada frase encendió una estrella'; sig.textContent = 'seguir ›';
+  });
+
+  function salirDelJuego() {           // el juego termina en el final
+    J.activo = false; juegoEl.hidden = true; jugarBtn.textContent = 'jugar otra vez';
+    irAlFinal();
+  }
+  jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); jugar(); });
+  juegoEl.addEventListener('click', (e) => e.stopPropagation());
+
+  // ---------- el final: «el mismo cielo», las cifras, su mensaje y C · «Nuestras páginas» ----------
+  function armarFinal() {
+    const f = (D.textos && D.textos.final) || {}, tot = D.totales;
+    const parte = (c) => (c ? `«${c.texto.split(' / ').map(esc).join('<br>')}»<small>${quien(c.quien)}${c.fecha ? ', ' + c.fecha : ''}</small>` : '');
+    $('#fAntes').innerHTML = parte(f.antes); $('#fAntes').hidden = !f.antes;
+    $('#fCita').innerHTML = parte(f.cita); $('#fCita').hidden = !f.cita;
+    $('#fTitulo').textContent = (f.titulo || 'el mismo cielo') + ' ✦';
+    $('#fCuenta').textContent = f.cuenta || `${fmt(tot.total)} mensajes`;
+    const m = $('#fMensaje'), hay = f.mensaje && f.mensaje.length;
+    m.classList.toggle('vacio', !hay);
+    m.innerHTML = hay ? f.mensaje.map((p) => `<p>${esc(p)}</p>`).join('') : '<p>aquí va el mensaje de Isaac</p>';
+    $('#fFirma').textContent = hay && f.firma ? '— ' + f.firma : ''; $('#fFirma').hidden = !(hay && f.firma);
+    $('#fPaginas').textContent = f.paginas || 'nuestras páginas';
+    $('#tarjetas').innerHTML = (D.paginas || []).map((p) =>
+      `<a class="tarjeta" href="${esc(p.url)}" target="_blank" rel="noopener"><span class="t-simb" aria-hidden="true">${p.simbolo}</span>` +
+      `<b>${esc(p.nombre)}</b><small>${esc(p.fecha)}</small></a>`).join('');
+    $('#tarjetas').hidden = !(D.paginas && D.paginas.length); $('#fPaginas').hidden = $('#tarjetas').hidden;
+    $('#volverFinal').textContent = f.volver || 'volver al cielo';
+  }
+
+  function irAlFinal() {
+    alejar(false); cerrarFicha(); armarFinal();
+    finalEl.hidden = false; finalEl.scrollTop = 0; vioFinal = true; botones();
+    const ls = [...finalEl.querySelectorAll('.linea')].filter((x) => !x.hidden);
+    ls.forEach((x) => x.classList.remove('ve'));
+    ls.forEach((x, k) => setTimeout(() => x.classList.add('ve'), reducido ? 0 : 300 + k * 650));
+  }
+  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); finalEl.hidden = true; botones(); });
+  alFinalBtn.addEventListener('click', (e) => { e.stopPropagation(); irAlFinal(); });
+  finalEl.addEventListener('click', (e) => e.stopPropagation());
+
+  lienzo.addEventListener('click', (ev) => {
+    if (!explorando || (J && J.activo)) return;
+    const r = lienzo.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    const mx = (x - vista.x) / vista.s, my = (y - vista.y) / vista.s;
+    if (zoomG < 0) {
+      let mejor = -1, md = Infinity;
+      grupos.forEach((g, i) => { const dd = Math.hypot(mx - g.cx, my - g.cy); if (dd < md && g.dias.length) { md = dd; mejor = i; } });
+      if (mejor >= 0 && md < R * 1.5) acercar(mejor);
+      return;
+    }
+    let mejor = null, md = Infinity;
+    for (const d of grupos[zoomG].dias) {
+      const [px, py] = pos(d), dd = Math.hypot(px * vista.s + vista.x - x, py * vista.s + vista.y - y);
+      if (dd < md) { md = dd; mejor = d; }
+    }
+    if (mejor && md < 30) abrirFicha(mejor); else cerrarFicha();
+  });
+
+  addEventListener('resize', () => { if (grupos.length) medir(); });
+
+  // ---------- empezar ----------
+  async function empezar(datos) {
+    preparar(datos);
+    entrada.hidden = true; cielo.hidden = false;
+    medir(); requestAnimationFrame(bucle);
+    window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
+      estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }) };
+    if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
+      document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
+      visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
+      tablero.hidden = false; explorar();
+      const m = q.get('mes'), gi = grupos.findIndex((g) => g.clave === m);
+      if (gi >= 0) { acercar(gi); vista.s = objetivo(gi).s; Object.assign(vista, objetivo(gi)); anim = null; }
+      if (q.get('dia') && porFecha.get(q.get('dia'))) abrirFicha(porFecha.get(q.get('dia')));
+      if (q.has('juego')) {         // ?juego=N: N rondas respondidas (la primera opción) para la foto
+        jugar();
+        for (let k = 0; k < Number(q.get('juego')); k++) { opciones.firstChild.click(); if (k + 1 < Number(q.get('juego'))) sig.click(); }
+      }
+      if (q.has('final')) {         // ?final: el juego completo y el final abierto, ya del todo visible (para la foto)
+        jugar();
+        for (let k = 0; k < D.juego.length; k++) { opciones.firstChild.click(); sig.click(); }
+        sig.click();
+        document.body.classList.add('sin-anim'); finalEl.querySelectorAll('.linea').forEach((x) => x.classList.add('ve'));
+        if (q.get('final')) finalEl.scrollTop = finalEl.scrollHeight;   // ?final=abajo: la parte de las tarjetas
+      }
+      return;
+    }
+    const cero = grupos[0].dias.find((d) => d.f === '2024-12-14') || grupos[0].dias[0];
+    visibleHasta = -1; foco = cero ? { d: cero } : null;           // la estrella cero primero
+    await decir(T().cero, true);
+    if (foco) foco.vuela = performance.now();
+    await espera(reducido ? 0 : 500);
+    visibleHasta = 0; foco = { d: dias[0] };                         // el primer mensaje
+    await decir(T().primera, true);
+    foco.vuela = performance.now(); relato.innerHTML = '';
+    await espera(reducido ? 0 : 1100);
+    llenar();
+  }
+
+  if (DEV && q.has('auto')) { campo.value = '0'; form.requestSubmit(); }
+})();
