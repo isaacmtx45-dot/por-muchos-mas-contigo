@@ -48,15 +48,35 @@
   </nav>
 
   <section id="final" class="final" hidden aria-live="polite">
-    <div class="final-in">
+    <!-- 1 · «el mismo cielo» y las cifras -->
+    <div id="fInicio" class="final-in">
       <blockquote id="fAntes" class="f-antes linea"></blockquote>
       <blockquote id="fCita" class="f-cita linea"></blockquote>
       <h2 id="fTitulo" class="f-titulo linea"></h2>
       <p id="fCuenta" class="f-cuenta linea"></p>
-      <div id="fMensaje" class="f-mensaje linea"></div>
-      <p id="fFirma" class="f-firma linea"></p>
+      <div id="fMensaje" class="f-mensaje vacio linea" hidden><p>aquí va el mensaje de Isaac</p></div>
+      <button id="fLeer" class="siguiente linea" type="button"></button>
+    </div>
+    <!-- 2 · su carta, un párrafo por hoja, con mensajes reales de fondo arriba y abajo -->
+    <div id="fCarta" class="f-carta" hidden>
+      <div id="fArriba" class="f-chat" aria-hidden="true"></div>
+      <div id="fHoja" class="f-hoja">
+        <p id="fParrafo" class="f-parrafo"></p>
+        <p id="fFirma" class="f-firma" hidden></p>
+        <p id="fPosdata" class="f-posdata" hidden></p>
+      </div>
+      <div id="fAbajo" class="f-chat" aria-hidden="true"></div>
+      <nav class="f-nav">
+        <button id="fAtras" type="button" aria-label="anterior">‹</button>
+        <span id="fNum"></span>
+        <button id="fAdelante" type="button" aria-label="siguiente">›</button>
+      </nav>
+    </div>
+    <!-- 3 · C · «nuestras páginas» -->
+    <div id="fFin" class="final-in" hidden>
       <h3 id="fPaginas" class="f-paginas linea"></h3>
       <div id="tarjetas" class="tarjetas linea"></div>
+      <button id="fReleer" class="siguiente suave linea" type="button">‹ leer otra vez</button>
       <button id="volverFinal" class="siguiente linea" type="button"></button>
     </div>
   </section>

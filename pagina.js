@@ -714,10 +714,12 @@
     $('#fCita').innerHTML = parte(f.cita); $('#fCita').hidden = !f.cita;
     $('#fTitulo').textContent = (f.titulo || 'el mismo cielo') + ' ✦';
     $('#fCuenta').textContent = f.cuenta || `${fmt(tot.total)} mensajes`;
-    const m = $('#fMensaje'), hay = f.mensaje && f.mensaje.length;
-    m.classList.toggle('vacio', !hay);
-    m.innerHTML = hay ? f.mensaje.map((p) => `<p>${esc(p)}</p>`).join('') : '<p>aquí va el mensaje de Isaac</p>';
-    $('#fFirma').textContent = hay && f.firma ? '— ' + f.firma : ''; $('#fFirma').hidden = !(hay && f.firma);
+    carta = (f.mensaje || []).filter((p) => p && p.texto);
+    $('#fMensaje').hidden = carta.length > 0;                        // sin carta: el espacio marcado
+    $('#fLeer').textContent = carta.length ? f.leer || 'seguir ›' : 'seguir ›';
+    $('#fFirma').textContent = f.firma ? '— ' + f.firma : '';
+    $('#fPosdata').innerHTML = (f.posdatas || (f.posdata ? [f.posdata] : [])).map((x) => `<span>${esc(x)}</span>`).join('');  // una o varias
+    $('#fReleer').hidden = !carta.length;
     $('#fPaginas').textContent = f.paginas || 'nuestras páginas';
     $('#tarjetas').innerHTML = (D.paginas || []).map((p) =>
       `<a class="tarjeta" href="${esc(p.url)}" target="_blank" rel="noopener"><span class="t-simb" aria-hidden="true">${p.simbolo}</span>` +
@@ -726,14 +728,90 @@
     $('#volverFinal').textContent = f.volver || 'volver al cielo';
   }
 
+  // el final tiene tres partes: fInicio («el mismo cielo» + cifras) → fCarta (su carta, hoja por hoja) → fFin (las páginas)
+  let carta = [], hoja = -1, relojes = [];
+  const fCarta = $('#fCarta'), fArriba = $('#fArriba'), fAbajo = $('#fAbajo'), fHoja = $('#fHoja');
+  const sinAnim = () => reducido || document.body.classList.contains('sin-anim');
+
+  function mostrarParte(id) {                 // una de las tres partes; sus líneas aparecen una tras otra
+    for (const p of ['fInicio', 'fCarta', 'fFin']) $('#' + p).hidden = p !== id;
+    finalEl.classList.toggle('en-carta', id === 'fCarta');
+    finalEl.scrollTop = 0;
+    if (id === 'fCarta') return;
+    relojes.forEach(clearTimeout); relojes = [];
+    const ls = [...$('#' + id).querySelectorAll('.linea')].filter((x) => !x.hidden);
+    ls.forEach((x) => x.classList.remove('ve'));
+    ls.forEach((x, k) => relojes.push(setTimeout(() => x.classList.add('ve'), sinAnim() ? 0 : 300 + k * (id === 'fFin' ? 350 : 650))));
+  }
+
   function irAlFinal() {
     alejar(false); cerrarFicha(); armarFinal();
-    finalEl.hidden = false; finalEl.scrollTop = 0; vioFinal = true; botones();
-    const ls = [...finalEl.querySelectorAll('.linea')].filter((x) => !x.hidden);
-    ls.forEach((x) => x.classList.remove('ve'));
-    ls.forEach((x, k) => setTimeout(() => x.classList.add('ve'), reducido ? 0 : 300 + k * 650));
+    finalEl.hidden = false; vioFinal = true; botones();
+    mostrarParte('fInicio');
   }
-  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); finalEl.hidden = true; botones(); });
+
+  // un globo de chat de fondo: el mensaje real, a la izquierda si es de ella y a la derecha si es de él, con el color de su red
+  function globoFondo(g) {
+    const el = document.createElement('div');
+    el.className = 'f-globo ' + (g.quien === 'S' ? 's' : 'i');
+    el.style.setProperty('--c', COLOR[g.red].join(', '));
+    el.innerHTML = `${g.texto.map(esc).join('<br>')}<small>${quien(g.quien)} · ${esc(g.fecha)} · ${RED[g.red]}</small>`;
+    return el;
+  }
+
+  // la letra del párrafo, lo más grande que deje sitio para los mensajes (~2 globos arriba y ~2 abajo; 48 = botones,
+  // 54 = márgenes y separaciones)
+  function ajustarLetra() {
+    const p = $('#fParrafo'), alto = fCarta.clientHeight, base = innerWidth >= 700 ? 20 : 19;
+    for (let fs = base; fs >= 15; fs--) {
+      p.style.setProperty('--fs', fs + 'px');
+      if (alto - fHoja.offsetHeight - 48 - 54 >= 250) return fs;
+    }
+    return 15;
+  }
+
+  function verHoja(k) {
+    if (!carta.length) { mostrarParte('fFin'); return; }
+    if (k < 0) { mostrarParte('fInicio'); return; }
+    if (k >= carta.length) { mostrarParte('fFin'); return; }
+    hoja = k; mostrarParte('fCarta');
+    relojes.forEach(clearTimeout); relojes = [];
+    const P = carta[k], ultima = k === carta.length - 1;
+    fHoja.classList.add('cambia');
+    $('#fParrafo').textContent = P.texto;
+    $('#fFirma').hidden = !(ultima && $('#fFirma').textContent);
+    $('#fPosdata').hidden = !(ultima && $('#fPosdata').childElementCount);
+    $('#fNum').textContent = `${k + 1} / ${carta.length}`;
+    $('#fAdelante').setAttribute('aria-label', ultima ? 'nuestras páginas' : 'siguiente');
+    fArriba.replaceChildren(); fAbajo.replaceChildren();
+    ajustarLetra();
+    void fHoja.offsetWidth; fHoja.classList.remove('cambia');
+    // en orden de fecha: los primeros arriba (encima del párrafo), los demás abajo, según el sitio de cada lado
+    const F = P.fondo || [], aA = fArriba.clientHeight, aB = fAbajo.clientHeight;
+    const nA = aA + aB > 0 ? Math.round(F.length * aA / (aA + aB)) : 0;
+    F.forEach((g, i) => {
+      const poner = () => (i < nA ? fArriba : fAbajo).appendChild(globoFondo(g));
+      if (sinAnim()) poner(); else relojes.push(setTimeout(poner, 500 + i * 1500));
+    });
+  }
+
+  $('#fLeer').addEventListener('click', (e) => { e.stopPropagation(); verHoja(0); });
+  $('#fAtras').addEventListener('click', (e) => { e.stopPropagation(); verHoja(hoja - 1); });
+  $('#fAdelante').addEventListener('click', (e) => { e.stopPropagation(); verHoja(hoja + 1); });
+  $('#fReleer').addEventListener('click', (e) => { e.stopPropagation(); verHoja(carta.length - 1); });
+  let dedo = null;                              // en el teléfono también se pasa la hoja deslizando
+  fCarta.addEventListener('touchstart', (e) => { dedo = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
+  fCarta.addEventListener('touchend', (e) => {
+    if (!dedo) return;
+    const dx = e.changedTouches[0].clientX - dedo[0], dy = e.changedTouches[0].clientY - dedo[1]; dedo = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) verHoja(hoja + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+  addEventListener('keydown', (e) => {
+    if (finalEl.hidden || fCarta.hidden) return;
+    if (e.key === 'ArrowRight') verHoja(hoja + 1); else if (e.key === 'ArrowLeft') verHoja(hoja - 1);
+  });
+  addEventListener('resize', () => { if (!finalEl.hidden && !fCarta.hidden) ajustarLetra(); });
+  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); relojes.forEach(clearTimeout); finalEl.hidden = true; botones(); });
   alFinalBtn.addEventListener('click', (e) => { e.stopPropagation(); irAlFinal(); });
   finalEl.addEventListener('click', (e) => e.stopPropagation());
 
@@ -780,7 +858,8 @@
         for (let k = 0; k < D.juego.length; k++) { opciones.firstChild.click(); sig.click(); }
         sig.click();
         document.body.classList.add('sin-anim'); finalEl.querySelectorAll('.linea').forEach((x) => x.classList.add('ve'));
-        if (q.get('final')) finalEl.scrollTop = finalEl.scrollHeight;   // ?final=abajo: la parte de las tarjetas
+        if (q.get('final')) { mostrarParte('fFin'); finalEl.querySelectorAll('.linea').forEach((x) => x.classList.add('ve')); }  // ?final=abajo: las tarjetas
+        if (q.get('carta')) verHoja(Number(q.get('carta')) - 1);       // ?carta=N: la hoja N de su carta, con todos sus globos
       }
       return;
     }

@@ -215,9 +215,51 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tarjeta b { font-family: var(--serif); font-weight: 400; font-size: 16px; }
 .tarjeta small { color: var(--suave); font-size: 12px; }
 .final .siguiente { margin-top: 26px; }
+.final .siguiente.suave { background: transparent; border: 1px solid #ffe08a88; color: var(--oro); font-weight: 400; }
+.final .siguiente.suave + .siguiente { margin-top: 12px; }
+
+/* su carta: un párrafo por hoja; arriba y abajo, la conversación de verdad que va con ese párrafo */
+.f-carta {
+  position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px;
+  width: min(480px, 100%); margin: 0 auto;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom));
+}
+.f-chat {
+  flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 34px); mask-image: linear-gradient(to bottom, transparent, #000 34px);
+}
+.f-globo {
+  --c: 255, 255, 255;
+  flex: none; width: fit-content; max-width: 84%; margin-top: 7px; padding: 6px 11px 5px; overflow: hidden;
+  border-radius: 14px 14px 14px 4px; background: rgba(var(--c), .16); border: 1px solid rgba(var(--c), .42);
+  color: #f3eefc; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere;
+  animation: fentra .7s both cubic-bezier(.2, .8, .3, 1);
+}
+.f-globo.i { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: rgba(var(--c), .26); }
+.f-globo small { display: block; margin-top: 2px; font-size: 10.5px; color: rgba(var(--c), .95); opacity: .85; }
+.f-globo.i small { text-align: right; }
+@keyframes fentra { from { opacity: 0; max-height: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; transform: translateY(12px); } to { max-height: 240px; } }
+.f-hoja {
+  flex: none; padding: 16px 18px; border-radius: 16px; background: #05061ad9; border: 1px solid #ffffff1f;
+  box-shadow: 0 0 40px #05061a; transition: opacity .5s;
+}
+.f-hoja.cambia { opacity: 0; transition: none; }
+.f-parrafo { margin: 0; font-family: var(--serif); font-size: var(--fs, 18px); line-height: 1.55; text-align: left; }
+.f-hoja .f-firma { margin: 12px 0 0; }
+.f-posdata span { display: block; } .f-posdata span + span { margin-top: 6px; }
+.f-posdata { margin: 12px 0 0; font-size: 13px; line-height: 1.45; font-style: italic; color: var(--suave); text-align: left; }
+.f-nav { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.f-nav button {
+  width: 52px; height: 48px; border-radius: 14px; border: 1px solid #ffe08a88; background: #05061acc; color: var(--oro); font-size: 26px;
+  line-height: 1;
+}
+.f-nav button:active { background: #ffe08a22; }
+#fNum { color: var(--suave); font-size: 13px; letter-spacing: .5px; }
 
 .sin-anim *, .sin-anim *::before, .sin-anim *::after { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .relato .linea, .final .linea { transition: none; } .ficha { animation: none; }
   .guino *, .guino *::before, .guino *::after { animation: none !important; }
+  .f-globo { animation: none; } .f-hoja { transition: none; }
 }
+.final.en-carta { overflow: hidden; }
