@@ -15,6 +15,29 @@
   const RED = { ig: 'Instagram', wa: 'WhatsApp', tt: 'TikTok' };
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // ---------- que todo se mueva suave (él, 4-dic: «está un poco robótica… quiero que todos los movimientos sean suaves») ----------
+  // Nada aparece ni se va de golpe: lo que se muestra entra con una animación de CSS y lo que se va se desvanece antes de
+  // esconderse. En las fotos de prueba (?saltar) y con «reducir movimiento», todo es instantáneo.
+  const instante = () => reducido || q.has('saltar') || document.body.classList.contains('sin-anim');
+  const suave = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);      // arranca y frena despacio
+  const sale = (k) => 1 - Math.pow(1 - k, 3);                                            // frena despacio
+  const hacia = (v, meta, dt, tau) => v + (meta - v) * (1 - Math.exp(-dt / tau));       // se acerca a la meta sin saltos
+  const abierto = (el) => !el.hidden && !el.classList.contains('sale');
+  function ver(el, si) {
+    if (si) { clearTimeout(el._sale); el.classList.remove('sale'); el.hidden = false; return; }
+    if (el.hidden || el.classList.contains('sale')) return;
+    if (instante()) { el.hidden = true; return; }
+    el.classList.add('sale');
+    el._sale = setTimeout(() => { el.hidden = true; el.classList.remove('sale'); }, 420);
+  }
+  function cambiarTexto(el, txt) {                 // el texto viejo se desvanece y entra el nuevo
+    clearTimeout(el._muda);
+    if (el.textContent === txt && !el.classList.contains('muda')) return;
+    if (instante() || !el.offsetParent) { el.textContent = txt; el.classList.remove('muda'); return; }
+    el.classList.add('muda');
+    el._muda = setTimeout(() => { el.textContent = txt; el.classList.remove('muda'); }, 300);
+  }
+
   const entrada = $('#entrada'), form = $('#formClave'), campo = $('#clave'), aviso = $('#aviso'), boton = $('#abrir');
   const cielo = $('#cielo'), lienzo = $('#lienzo'), ctx = lienzo.getContext('2d');
   const relato = $('#relato'), tablero = $('#tablero'), saltarBtn = $('#saltar');
@@ -47,12 +70,12 @@
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const c = campo.value.replace(/\D/g, '');
-    if (!c && !DEV) { avisar('escribe la fecha, solo números'); return; }
-    boton.disabled = true; boton.textContent = 'abriendo…'; aviso.textContent = '';
+    if (!c && !DEV) { avisar('Escribe la fecha, solo números'); return; }
+    boton.disabled = true; boton.textContent = 'Abriendo…'; aviso.textContent = '';
     let datos;
     try { datos = await descifrar(c); } catch (e) {
-      boton.disabled = false; boton.textContent = 'abrir';
-      avisar(e && e.name === 'OperationError' ? 'casi… inténtalo otra vez' : 'no se pudo cargar, revisa el internet y vuelve a intentar 🙏');
+      boton.disabled = false; boton.textContent = 'Abrir';
+      avisar(e && e.name === 'OperationError' ? 'Casi… inténtalo otra vez' : 'No se pudo cargar, revisa el internet y vuelve a intentar 🙏');
       return;
     }
     campo.blur();
@@ -63,7 +86,7 @@
   let D, dias = [], porFecha = new Map(), grupos = [], maxN = 1, hasta = '', especiales = new Map();
   const fechaDe = (s) => { const [a, m, d] = s.split('-').map(Number); return { a, m, d }; };
   const larga = (s) => { const f = fechaDe(s); return `${f.d} de ${MESES[f.m - 1]} de ${f.a}`; };
-  const quien = (x) => (x === 'S' ? 'tú' : 'yo');
+  const quien = (x) => (x === 'S' ? 'Sara' : 'Isaac');   // él pidió los nombres (4-dic): con «tú/yo» se confundía
 
   function preparar(datos) {
     D = datos;
@@ -111,6 +134,7 @@
   let W = 0, H = 0, dpr = 1, R = 20;
   const vista = { s: 1, x: 0, y: 0 };            // transformación actual (zoom)
   let anim = null, zoomG = -1, visibleHasta = -2, tiempo0 = performance.now(), seleccion = null, foco = null;
+  let selT = 0, selVieja = null, selViejaT = 0, tAnt = 0, velo = 0, luzCorazon = 0;
 
   function medir() {
     dpr = Math.min(devicePixelRatio || 1, 2);
@@ -157,48 +181,61 @@
     for (let k = 0; k < 140; k++) { ctx.globalAlpha = 0.05 + al() * 0.12; ctx.fillRect(al() * W, al() * H, 1, 1); }
     ctx.globalAlpha = 1;
     if (TN) { dibujarTunel(t); return; }
-    const enZoom = zoomG >= 0;
-    // nombres de los meses (solo en el cielo entero)
-    if (vista.s < 1.6 && finalEl.hidden) {
+    const ahora = t + tiempo0;
+    const nace = (d) => (d.tv ? sale(Math.max(0, Math.min((ahora - d.tv) / 900, 1))) : 1);    // cada estrella nace despacio, no de golpe
+    // nombres de los meses (solo en el cielo entero): aparecen con su primera estrella y se apagan al acercar
+    if (vista.s < 1.6 && !abierto(finalEl)) {
       ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#b9b3d6';
-      ctx.globalAlpha = Math.max(0, 1 - (vista.s - 1) * 1.6) * 0.7;
+      const base = Math.max(0, 1 - (vista.s - 1) * 1.6) * 0.7;
       grupos.forEach((g) => {
         if (g.dias.length && (g.clave === 'antes' ? visibleHasta >= -1 : g.dias[0].i <= visibleHasta)) {
+          ctx.globalAlpha = base * nace(g.dias[0]) * g.luz;
           ctx.fillText(g.etiqueta, g.cx * vista.s + vista.x, (g.cy + g.r + 13) * vista.s + vista.y);
         }
       });
       ctx.globalAlpha = 1;
     }
-    for (const g of grupos) {
-      for (const d of g.dias) {
-        if (d.antes ? visibleHasta < -1 : d.i > visibleHasta) continue;
-        const [px, py] = pos(d);
-        let x = px * vista.s + vista.x, y = py * vista.s + vista.y, r = radio(d);
-        if (foco && foco.d === d) {     // la estrella de la que se está hablando: grande en el centro, y luego vuela a su sitio
-          const k = foco.vuela ? Math.min((t + tiempo0 - foco.vuela) / 1100, 1) : 0, e = 1 - Math.pow(1 - k, 3);
-          x = W / 2 + (x - W / 2) * e; y = H * 0.3 + (y - H * 0.3) * e; r = 7 + (r - 7) * e;
-          if (k >= 1) foco = null;
-        }
-        if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-        const [cr, cg, cb] = color(d);
-        let a = d.n || d.antes ? 0.75 + 0.25 * Math.sin(t / 900 + d.fase) : 0.16;
-        if (d.f > hasta && !d.antes) a = 0.08;
-        if (enZoom && d.g !== zoomG) a *= 0.25;
-        if (d.esp) {
-          const h = r * (4.2 + Math.sin(t / 700 + d.fase)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
-          gr.addColorStop(0, `rgba(255,224,138,${0.55 * a})`); gr.addColorStop(1, 'rgba(255,224,138,0)');
-          ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, h, 0, 6.2832); ctx.fill();
-        }
-        if (d.gu) simbolo(d.gu.tipo, x, y, r, a, t + d.fase * 1000);
-        ctx.fillStyle = `rgba(${cr},${cg},${cb},${a})`;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
-        if (d === seleccion) {
-          ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 6.2832); ctx.stroke();
-        }
-      }
+    for (const g of grupos) for (const d of g.dias) {
+      if (d.antes ? visibleHasta < -1 : d.i > visibleHasta) continue;
+      estrella(d, t, g.luz, nace(d));
     }
-    if (J && D.juego && D.juego.length) dibujarCorazon(t);
+    // el juego: un velo oscuro tapa los meses (para que el corazón no quede encima de ellos) y la estrella de la frase
+    // se enciende encima del velo; al salir del juego, el velo y el corazón se desvanecen
+    if (velo > 0.004) {
+      ctx.fillStyle = `rgba(5,6,26,${velo})`; ctx.fillRect(0, 0, W, H);
+      if (seleccion && J && J.activo) estrella(seleccion, t, 1, 1);
+    }
+    if (J && D.juego && D.juego.length && luzCorazon > 0.004) dibujarCorazon(t);
+  }
+
+  function estrella(d, t, luz, nacida) {   // luz: cuánto brilla su mes · nacida: 0 → 1 al aparecer
+    const ahora = t + tiempo0, [px, py] = pos(d);
+    let x = px * vista.s + vista.x, y = py * vista.s + vista.y, r = radio(d);
+    if (foco && foco.d === d) {     // la estrella de la que se está hablando: grande en el centro, y luego vuela a su sitio
+      const k = foco.vuela ? Math.min((ahora - foco.vuela) / 1600, 1) : 0, e = suave(k);
+      x = W / 2 + (x - W / 2) * e; y = H * 0.3 + (y - H * 0.3) * e; r = 7 + (r - 7) * e;
+      if (k >= 1) foco = null;
+    }
+    if (x < -20 || y < -20 || x > W + 20 || y > H + 20) return;
+    r *= 0.35 + 0.65 * nacida;
+    const [cr, cg, cb] = color(d);
+    let a = d.n || d.antes ? 0.75 + 0.25 * Math.sin(t / 900 + d.fase) : 0.16;
+    if (d.f > hasta && !d.antes) a = 0.08;
+    a *= luz * nacida;
+    if (d.esp) {
+      const h = r * (4.2 + Math.sin(t / 700 + d.fase)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
+      gr.addColorStop(0, `rgba(255,224,138,${0.55 * a})`); gr.addColorStop(1, 'rgba(255,224,138,0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, h, 0, 6.2832); ctx.fill();
+    }
+    if (d.gu) simbolo(d.gu.tipo, x, y, r, a, t + d.fase * 1000);
+    ctx.fillStyle = `rgba(${cr},${cg},${cb},${a})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    // el aro de la estrella escogida: se cierra suave al tocarla y se desvanece al soltarla
+    const aro = d === seleccion ? sale(Math.min((ahora - selT) / 500, 1)) : d === selVieja ? 1 - Math.min((ahora - selViejaT) / 350, 1) : 0;
+    if (aro > 0) {
+      ctx.strokeStyle = `rgba(255,255,255,${0.9 * aro})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r + 6 + 10 * (1 - aro), 0, 6.2832); ctx.stroke();
+    }
   }
 
   // A · el símbolo de cada página que ella ya recibió, alrededor de su estrella (la estrella hace de centro)
@@ -230,8 +267,18 @@
   }
 
   function bucle(t) {
+    const dt = Math.min(Math.max(t - (tAnt || t), 0), 100); tAnt = t;
+    const ya = instante();
+    // lo que cambia de a poco: cuánto brilla cada mes (los otros se apagan al acercar uno), el velo y el corazón del juego
+    for (let i = 0; i < grupos.length; i++) {
+      const g = grupos[i], meta = zoomG < 0 || zoomG === i ? 1 : 0.22;
+      g.luz = ya || g.luz == null ? meta : hacia(g.luz, meta, dt, 260);
+    }
+    const jugando = !!(J && J.activo);
+    velo = ya ? (jugando ? 0.84 : 0) : hacia(velo, jugando ? 0.84 : 0, dt, 300);
+    luzCorazon = ya ? (jugando ? 1 : 0) : hacia(luzCorazon, jugando ? 1 : 0, dt, jugando ? 300 : 450);
     if (anim) {
-      const k = Math.min((t - anim.t0) / anim.dur, 1), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const k = Math.min((t - anim.t0) / anim.dur, 1), e = suave(k);
       vista.s = anim.de.s + (anim.a.s - anim.de.s) * e;
       vista.x = anim.de.x + (anim.a.x - anim.de.x) * e;
       vista.y = anim.de.y + (anim.a.y - anim.de.y) * e;
@@ -241,8 +288,8 @@
     requestAnimationFrame(bucle);
   }
 
-  function irA(a, dur = 700) {
-    anim = { t0: performance.now(), dur: reducido || q.has('saltar') ? 1 : dur, de: { ...vista }, a };
+  function irA(a, dur = 1100) {
+    anim = { t0: performance.now(), dur: instante() ? 1 : dur, de: { ...vista }, a };
   }
 
   // ---------- el túnel (idea de él): los mensajes vienen de lejos y atraviesan la pantalla, del más reciente al primero ----------
@@ -385,7 +432,7 @@
 
   function tunel() {
     TN = prepararTunel();
-    tablero.hidden = false; saltarBtn.hidden = false; relato.innerHTML = '';
+    ver(tablero, true); ver(saltarBtn, true); relato.innerHTML = '';
     const tf = q.get('tunel');                            // ?tunel=0.3: congelado en ese punto del viaje (para la foto)
     const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
     const ult = TN.ultimo;
@@ -424,10 +471,10 @@
         if (u >= 1) {
           contar(dias[0]);
           $('#fechaCorre').textContent = `${TN.primero.fecha} · ${TN.primero.hora}`;
-          saltarBtn.hidden = true;
+          ver(saltarBtn, false);
           const fin = () => {
             TN.llega = performance.now();
-            setTimeout(() => { estadisticas = resumenTunel(); TN = null; tablero.hidden = true; saltado = false; res(); }, reducido ? 0 : 950);
+            setTimeout(() => { estadisticas = resumenTunel(); TN = null; ver(tablero, false); saltado = false; res(); }, reducido ? 0 : 950);
           };
           if (saltado || reducido) fin(); else setTimeout(fin, 1400);   // el primer mensaje se deja leer
           return;
@@ -447,15 +494,24 @@
   }
 
   // ---------- el relato: la estrella cero, la primera estrella y el cielo que se llena ----------
+  let relatoGen = 0;
+  function callar() {                         // lo que dice el relato se desvanece (no se borra de golpe)
+    const gen = ++relatoGen, ls = [...relato.children];
+    if (!ls.length) return Promise.resolve();
+    if (instante()) { relato.innerHTML = ''; return Promise.resolve(); }
+    ls.forEach((p) => p.classList.add('sale'));
+    return espera(700).then(() => { if (gen === relatoGen) relato.innerHTML = ''; });
+  }
+
   function decir(lineas, conToque) {
-    relato.innerHTML = '';
+    ++relatoGen; relato.innerHTML = '';
     lineas.forEach(([cls, txt], k) => {
       const p = document.createElement('p'); p.className = 'linea ' + cls; p.textContent = txt;
       relato.appendChild(p);
       setTimeout(() => p.classList.add('ve'), reducido ? 0 : 250 + k * 700);
     });
     if (!conToque) return Promise.resolve();
-    const p = document.createElement('p'); p.className = 'linea toca'; p.textContent = 'toca para seguir';
+    const p = document.createElement('p'); p.className = 'linea toca'; p.textContent = 'Toca para seguir';
     relato.appendChild(p);
     setTimeout(() => p.classList.add('ve'), reducido ? 0 : 400 + lineas.length * 700);
     return new Promise((res) => {
@@ -467,35 +523,39 @@
   // Los textos del relato viven en preparar.py (TEXTOS → D.textos, ya llenos y con las citas comprobadas).
   // Lo de aquí es solo el respaldo por si un datos viejo no los trae.
   const T = () => {
-    const t = D.textos || {}, ig = D.primeras.ig, Q = (x) => (x === 'S' ? 'Tú' : 'Yo');
+    const t = D.textos || {}, ig = D.primeras.ig, Q = quien;
     return {
-      cero: t.cero || [['chica', '14 de diciembre de 2024'], ['grande', 'los 15 de Crysthel'], ['dice', 'la primera vez que te vi']],
-      primera: t.primera || [['chica', `${larga(ig.fecha)} · en Instagram`], ['dice', `${Q(ig.quien)}: «${ig.texto}»`], ['grande', 'desde aquí empezó todo']],
-      red: (r) => (t.red && t.red[r]) || [['chica', `${larga(D.primeras[r].fecha)} · la primera vez en ${RED[r]}`]],
+      cero: t.cero || [['chica', '14 de diciembre de 2024'], ['grande', 'Los 15 de Crysthel'], ['dice', 'La primera vez que te vi']],
+      primera: t.primera || [['chica', `${larga(ig.fecha)} · en Instagram`], ['dice', `${Q(ig.quien)}: «${ig.texto}»`], ['grande', 'Desde aquí empezó todo']],
+      red: (r) => (t.red && t.red[r]) || [['chica', `${larga(D.primeras[r].fecha)} · La primera vez en ${RED[r]}`]],
     };
   };
 
   let llenando = false, saltado = false;
 
   async function llenar() {
-    llenando = true; tablero.hidden = false; saltarBtn.hidden = false; relato.innerHTML = '';
+    llenando = true; ver(tablero, true); ver(saltarBtn, true); relato.innerHTML = '';
     const ultimo = dias.findIndex((d) => d.f > hasta), fin = (ultimo < 0 ? dias.length : ultimo) - 1;
     const pausas = new Map();
     for (const r of ['wa', 'tt']) if (D.primeras[r]) { const d = porFecha.get(D.primeras[r].fecha); if (d) pausas.set(d.i, r); }
     const total = reducido ? 0 : 13000, paso = total / Math.max(fin, 1);
     let i = 0;
     while (i <= fin && !saltado) {
+      const t = performance.now();
+      for (let k = Math.max(visibleHasta + 1, 0); k <= i; k++) dias[k].tv = t;
       visibleHasta = i; contar(dias[i]);
       if (pausas.has(i) && !reducido) {
         const r = pausas.get(i); pausas.delete(i);
         const ls = T().red(r);
-        await decir(ls, false); await espera(1900 + ls.length * 700); relato.innerHTML = '';
+        await decir(ls, false); await espera(1900 + ls.length * 700); await callar();
       }
       i++;
       if (paso) await espera(paso);
     }
+    const t = performance.now();
+    for (let k = Math.max(visibleHasta + 1, 0); k < dias.length; k++) dias[k].tv = t;
     visibleHasta = dias.length - 1; contar(dias[fin]);
-    saltarBtn.hidden = true; llenando = false;
+    ver(saltarBtn, false); llenando = false;
     explorar();
   }
 
@@ -511,27 +571,42 @@
   let explorando = false, vioFinal = false;
   const alFinalBtn = $('#alFinal'), finalEl = $('#final');
 
-  // qué botones se ven arriba, según dónde esté: un solo sitio para decidirlo
+  // qué botones se ven arriba, según dónde esté: un solo sitio para decidirlo. Si la barra ya se ve y cambia, se desvanece,
+  // cambia y vuelve (así los botones no saltan de sitio de golpe).
+  let barraReloj = 0;
+  function nombreMes(gi) {
+    if (grupos[gi].clave === 'antes') return 'Antes del primer mensaje';
+    const f = fechaDe(grupos[gi].dias[0].f), m = MESES[f.m - 1];
+    return `${m[0].toUpperCase()}${m.slice(1)} de ${f.a}`;
+  }
   function botones() {
-    const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = !finalEl.hidden;
-    barra.hidden = !explorando || enFinal;
-    volverBtn.hidden = !enZoom;
-    jugarBtn.hidden = !hayJuego || enZoom || jugando;
-    alFinalBtn.hidden = !vioFinal || enZoom || jugando;
-    tablero.hidden = enZoom || jugando || enFinal;
-    if (!enZoom && !jugando) pista.textContent = vioFinal ? 'toca un mes' : 'toca un mes para acercarte';
+    const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = abierto(finalEl);
+    const e = { volver: enZoom, jugar: hayJuego && !enZoom && !jugando, final: vioFinal && !enZoom && !jugando,
+      pista: jugando ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? 'Toca un mes' : 'Toca un mes para acercarte' };
+    const aplicar = () => {
+      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar; alFinalBtn.hidden = !e.final; pista.textContent = e.pista;
+      barra.classList.remove('cambia');
+    };
+    const firma = JSON.stringify(e) + jugarBtn.textContent, estaba = abierto(barra);
+    ver(barra, explorando && !enFinal);
+    ver(tablero, !(enZoom || jugando || enFinal));
+    clearTimeout(barraReloj);
+    if (!estaba || instante()) { aplicar(); barra._firma = firma; return; }
+    if (barra._firma === firma) { barra.classList.remove('cambia'); return; }
+    barra._firma = firma;
+    barra.classList.add('cambia');
+    barraReloj = setTimeout(aplicar, 280);
   }
 
   function explorar() {
     explorando = true;
-    $('#fechaCorre').textContent = `desde el ${larga(dias[0].f)}`;
+    cambiarTexto($('#fechaCorre'), `Desde el ${larga(dias[0].f)}`);
     botones();
   }
 
   function acercar(gi) {
     zoomG = gi; cerrarFicha(); irA(objetivo(gi));
     botones();
-    pista.textContent = grupos[gi].clave === 'antes' ? 'antes del primer mensaje' : `${MESES[fechaDe(grupos[gi].dias[0].f).m - 1]} de ${fechaDe(grupos[gi].dias[0].f).a}`;
     history.pushState({ zoom: gi }, '');
   }
 
@@ -545,7 +620,10 @@
   addEventListener('popstate', () => { if (zoomG >= 0) alejar(true); });
 
   function abrirFicha(d) {
+    if (seleccion && seleccion !== d) { selVieja = seleccion; selViejaT = performance.now(); }
+    if (seleccion !== d) selT = performance.now();
     seleccion = d;
+    if (abierto(ficha) && !instante()) { ficha.classList.remove('otra'); void ficha.offsetWidth; ficha.classList.add('otra'); }
     const esp = d.esp || [];
     const ftit = $('#fichaEspecial');
     ftit.hidden = !esp.length;
@@ -562,27 +640,27 @@
     frase.hidden = !mostrar;
     if (mostrar) frase.innerHTML = `«${esc(fr.texto)}»<small>${quien(fr.quien)} · ${fr.hora}${fr.red ? ' · ' + RED[fr.red] : ''}</small>`;
     const cif = $('#fichaCifras');
-    if (d.antes) cif.textContent = 'antes de que habláramos por aquí';
-    else if (d.f > hasta) cif.textContent = 'este día todavía no llega';
-    else if (!d.n) cif.textContent = 'ese día no hablamos, pero el cielo era el mismo';
+    if (d.antes) cif.textContent = 'Antes de que habláramos por aquí';
+    else if (d.f > hasta) cif.textContent = 'Este día todavía no llega';
+    else if (!d.n) cif.textContent = 'Ese día no hablamos, pero el cielo era el mismo';
     else {
       const partes = ['ig', 'wa', 'tt'].filter((r) => d[r]).map((r) => `<span class="${r}">${RED[r]} ${fmt(d[r])}</span>`);
       const rec = esp.find((e) => e.mensajes) ? ' · el récord' : '';
       cif.innerHTML = `<b>${fmt(d.n)}</b> mensajes${rec}<br>${partes.join(' · ')}`;
     }
-    ficha.hidden = false;
+    ver(ficha, true);
     // que la estrella no quede debajo de la ficha ni pegada al borde: el cielo se corre lo justo
     if (zoomG >= 0 && !d.antes) {
       const v = anim ? anim.a : vista, [px, py] = pos(d), x = px * v.s + v.x, y = py * v.s + v.y;
       const tope = ficha.getBoundingClientRect().top - 56;
       const dy = y > tope ? tope - y : 0, dx = x < 56 ? 56 - x : x > W - 56 ? W - 56 - x : 0;
-      if (dx || dy) irA({ s: v.s, x: v.x + dx, y: v.y + dy }, 450);
+      if (dx || dy) irA({ s: v.s, x: v.x + dx, y: v.y + dy }, 750);
     }
   }
   // A · el guiño de cada página: un pedacito de cada una, con lo que ella dijo ese día
   function guino(g) {
     const citas = (ls) => `<blockquote class="cita">«${ls.map((l) => esc(l.texto)).join(' / ')}»<small>${quien(ls[0].quien)}, ${ls[0].hora}</small></blockquote>`;
-    const abrir = `<a class="g-abrir" href="${esc(g.url)}" target="_blank" rel="noopener">volver a abrirla ›</a>`;
+    const abrir = `<a class="g-abrir" href="${esc(g.url)}" target="_blank" rel="noopener">Volver a abrirla ›</a>`;
     if (g.tipo === 'flor') {
       const p = Array.from({ length: 8 }, (_, k) => `<g transform="rotate(${k * 45})"><ellipse cx="0" cy="-22" rx="9" ry="15" style="--k:${k}"/></g>`).join('');
       return `<svg class="g-vista" viewBox="-50 -50 100 100" aria-hidden="true"><path class="tallo" d="M0 8 C 4 30 -4 38 2 50"/>` +
@@ -596,20 +674,22 @@
     }
     if (g.tipo === 'globo') {
       const gl = g.lineas.map((l, k) => `<p class="wa-globo" style="--k:${k}">${esc(l.texto)}<small>${l.hora}</small></p>`).join('');
-      return `<div class="g-vista wa-chat">${gl}</div><p class="g-pie">tú, esa noche, por WhatsApp</p>${abrir}`;
+      return `<div class="g-vista wa-chat">${gl}</div><p class="g-pie">${quien(g.lineas[0].quien)}, esa noche, por WhatsApp</p>${abrir}`;
     }
     if (g.tipo === 'historia') {
       return `<div class="g-vista"><div class="historia"><div class="barras"><i></i><i></i><i></i></div>` +
-        `<p class="h-tit">felices tres meses</p><p class="h-num">${esc(g.cifra)}</p><p class="h-txt">${esc(g.cifra_txt)}</p></div>` +
+        `<p class="h-tit">Felices tres meses</p><p class="h-num">${esc(g.cifra)}</p><p class="h-txt">${esc(g.cifra_txt)}</p></div>` +
         `<div class="vale"><span class="vale-e">${g.vale_e}</span><p>${esc(g.vale)}</p><span class="sello">${esc(g.vale_txt)}</span></div></div>` +
         `${citas(g.lineas)}${abrir}`;
     }
     return '';
   }
   function cerrarFicha() {
-    const corrida = !ficha.hidden && zoomG >= 0;
-    ficha.hidden = true; seleccion = null;
-    if (corrida) irA(objetivo(zoomG), 450);     // el mes vuelve a su sitio
+    const corrida = abierto(ficha) && zoomG >= 0;
+    ver(ficha, false);
+    if (seleccion) { selVieja = seleccion; selViejaT = performance.now(); }
+    seleccion = null;
+    if (corrida) irA(objetivo(zoomG), 750);     // el mes vuelve a su sitio
   }
   $('#cerrarFicha').addEventListener('click', (e) => { e.stopPropagation(); cerrarFicha(); });
   ficha.addEventListener('click', (e) => e.stopPropagation());
@@ -628,21 +708,26 @@
   }
 
   function dibujarCorazon(t) {
-    const n = D.juego.length, P = J.puntos;
-    if (J.activo) { ctx.fillStyle = 'rgba(5,6,26,.6)'; ctx.fillRect(0, 0, W, H); }
-    const base = J.activo ? 1 : 0.55;
-    ctx.lineWidth = 1.4; ctx.strokeStyle = `rgba(255,224,138,${0.65 * base})`;
+    const n = D.juego.length, P = J.puntos, base = luzCorazon, ahora = t + tiempo0;
+    // cada línea nueva se dibuja de a poco desde el punto anterior (no aparece de golpe), y la que cierra el corazón también
+    // (cada tramo va de su punto al siguiente por separado: si se responde rápido, no se tuerce el dibujo)
+    const tramo = (tt) => (instante() ? 1 : sale(Math.max(0, Math.min((performance.now() - tt) / 800, 1))));
+    const linea = (k0, k1, tt) => {
+      const [x0, y0] = corazon(k0, n), [x, y] = corazon(k1, n), e = tramo(tt);
+      if (e > 0) { ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x - x0) * e, y0 + (y - y0) * e); }
+    };
+    ctx.lineWidth = 1.4; ctx.lineCap = 'round'; ctx.strokeStyle = `rgba(255,224,138,${0.65 * base})`;
     ctx.beginPath();
-    P.forEach((p, k) => { const [x, y] = corazon(k, n); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-    if (J.terminado) { const [x, y] = corazon(0, n); ctx.lineTo(x, y); }
+    for (let k = 1; k < P.length; k++) linea(k - 1, k, P[k].t);
+    if (J.terminado && P.length) linea(P.length - 1, 0, J.tCierre || 0);
     ctx.stroke();
     for (let k = 0; k < n; k++) {
       const [x, y] = corazon(k, n), p = P[k];
-      if (!p) { if (J.activo) { ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(x, y, 3, 0, 6.2832); ctx.stroke(); } continue; }
-      const brillo = Math.min((t + tiempo0 - p.t) / 600, 1), r = (p.bien ? 5 : 4) * (0.6 + 0.4 * brillo);
+      if (!p) { ctx.strokeStyle = `rgba(255,255,255,${0.22 * base})`; ctx.beginPath(); ctx.arc(x, y, 3, 0, 6.2832); ctx.stroke(); continue; }
+      const brillo = instante() ? 1 : sale(Math.max(0, Math.min((performance.now() - p.t) / 700, 1))), r = (p.bien ? 5 : 4) * (0.6 + 0.4 * brillo);
       const c = p.bien ? '255,224,138' : '214,214,236';
       const gr = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
-      gr.addColorStop(0, `rgba(${c},${0.5 * base})`); gr.addColorStop(1, `rgba(${c},0)`);
+      gr.addColorStop(0, `rgba(${c},${0.5 * base * brillo})`); gr.addColorStop(1, `rgba(${c},0)`);
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r * 4, 0, 6.2832); ctx.fill();
       ctx.fillStyle = `rgba(${c},${base})`; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
     }
@@ -651,17 +736,18 @@
   function jugar() {
     alejar(false); cerrarFicha();
     J = { k: 0, puntos: [], aciertos: 0, activo: true, terminado: false };
-    juegoEl.hidden = false; botones(); pista.textContent = '';
+    ver(juegoEl, true); botones();
     ronda();
   }
 
   function ronda() {
     const r = D.juego[J.k];
-    $('#ronda').textContent = `ronda ${J.k + 1} de ${D.juego.length}`;
+    if (J.k && !instante()) { juegoEl.classList.remove('otra'); void juegoEl.offsetWidth; juegoEl.classList.add('otra'); }   // la ronda nueva entra suave
+    $('#ronda').textContent = `Ronda ${J.k + 1} de ${D.juego.length}`;
     $('#pregunta').textContent = PREG[r.tipo];
     const dicho = $('#dicho'); dicho.hidden = false; dicho.textContent = `«${r.texto}»`;
-    const ops = r.tipo === 'quien' ? [['S', 'tú'], ['I', 'yo']]
-      : r.tipo === 'red' ? [['ig', 'Instagram'], ['wa', 'WhatsApp'], ['tt', 'TikTok']] : [['antes', 'antes'], ['despues', 'después']];
+    const ops = r.tipo === 'quien' ? [['S', 'Sara'], ['I', 'Isaac']]
+      : r.tipo === 'red' ? [['ig', 'Instagram'], ['wa', 'WhatsApp'], ['tt', 'TikTok']] : [['antes', 'Antes'], ['despues', 'Después']];
     const bien = r.tipo === 'quien' ? r.quien : r.tipo === 'red' ? r.red : (r.antes ? 'antes' : 'despues');
     opciones.innerHTML = ''; opciones.hidden = false;
     for (const [v, txt] of ops) {
@@ -679,12 +765,12 @@
       if (b.dataset.v === bien) b.classList.add('bien'); else if (b.dataset.v === v) b.classList.add('mal');
     }
     J.puntos.push({ bien: ok, t: performance.now() }); if (ok) J.aciertos++;
-    seleccion = porFecha.get(r.fecha) || null;
-    resp.innerHTML = `${ok ? '¡Sí!' : 'No…'} ${r.quien === 'S' ? 'Lo dijiste tú' : 'Lo dije yo'}, el ${larga(r.fecha)}, por ${RED[r.red]}` +
+    seleccion = porFecha.get(r.fecha) || null; selT = performance.now();
+    resp.innerHTML = `${ok ? '¡Sí!' : 'No…'} Lo dijo ${quien(r.quien)}, el ${larga(r.fecha)}, por ${RED[r.red]}` +
       `${r.tipo === 'cuando' ? (r.antes ? ' (antes de ser pétalos)' : ' (ya éramos pétalos)') : ''}.` +
       (r.pista ? `<br><span>${esc(r.pista)}</span>` : '');
     resp.hidden = false; sig.hidden = false;
-    sig.textContent = J.k + 1 < D.juego.length ? 'siguiente ›' : 'ver la constelación';
+    sig.textContent = J.k + 1 < D.juego.length ? 'Siguiente ›' : 'Ver la constelación';
   }
 
   sig.addEventListener('click', (e) => {
@@ -692,15 +778,16 @@
     if (J.terminado) { salirDelJuego(); return; }
     J.k++;
     if (J.k < D.juego.length) { ronda(); return; }
-    J.terminado = true; seleccion = null;
-    $('#ronda').textContent = 'la constelación';
-    $('#pregunta').textContent = `acertaste ${J.aciertos} de ${D.juego.length}`;
+    J.terminado = true; J.tCierre = performance.now(); seleccion = null;
+    if (!instante()) { juegoEl.classList.remove('otra'); void juegoEl.offsetWidth; juegoEl.classList.add('otra'); }
+    $('#ronda').textContent = 'La constelación';
+    $('#pregunta').textContent = `Acertaste ${J.aciertos} de ${D.juego.length}`;
     $('#dicho').hidden = true; opciones.hidden = true;
-    resp.textContent = 'cada frase encendió una estrella'; sig.textContent = 'seguir ›';
+    resp.textContent = 'Cada frase encendió una estrella'; sig.textContent = 'Seguir ›';
   });
 
   function salirDelJuego() {           // el juego termina en el final
-    J.activo = false; juegoEl.hidden = true; jugarBtn.textContent = 'jugar otra vez';
+    J.activo = false; ver(juegoEl, false); jugarBtn.textContent = 'Jugar otra vez';
     irAlFinal();
   }
   jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); jugar(); });
@@ -712,41 +799,50 @@
     const parte = (c) => (c ? `«${c.texto.split(' / ').map(esc).join('<br>')}»<small>${quien(c.quien)}${c.fecha ? ', ' + c.fecha : ''}</small>` : '');
     $('#fAntes').innerHTML = parte(f.antes); $('#fAntes').hidden = !f.antes;
     $('#fCita').innerHTML = parte(f.cita); $('#fCita').hidden = !f.cita;
-    $('#fTitulo').textContent = (f.titulo || 'el mismo cielo') + ' ✦';
+    $('#fTitulo').textContent = (f.titulo || 'El mismo cielo') + ' ✦';
     $('#fCuenta').textContent = f.cuenta || `${fmt(tot.total)} mensajes`;
     carta = (f.mensaje || []).filter((p) => p && p.texto);
     $('#fMensaje').hidden = carta.length > 0;                        // sin carta: el espacio marcado
-    $('#fLeer').textContent = carta.length ? f.leer || 'seguir ›' : 'seguir ›';
+    $('#fLeer').textContent = carta.length ? f.leer || 'Seguir ›' : 'Seguir ›';
     $('#fFirma').textContent = f.firma ? '— ' + f.firma : '';
     $('#fPosdata').innerHTML = (f.posdatas || (f.posdata ? [f.posdata] : [])).map((x) => `<span>${esc(x)}</span>`).join('');  // una o varias
     $('#fReleer').hidden = !carta.length;
-    $('#fPaginas').textContent = f.paginas || 'nuestras páginas';
+    $('#fPaginas').textContent = f.paginas || 'Nuestras páginas';
     $('#tarjetas').innerHTML = (D.paginas || []).map((p) =>
       `<a class="tarjeta" href="${esc(p.url)}" target="_blank" rel="noopener"><span class="t-simb" aria-hidden="true">${p.simbolo}</span>` +
       `<b>${esc(p.nombre)}</b><small>${esc(p.fecha)}</small></a>`).join('');
     $('#tarjetas').hidden = !(D.paginas && D.paginas.length); $('#fPaginas').hidden = $('#tarjetas').hidden;
-    $('#volverFinal').textContent = f.volver || 'volver al cielo';
+    $('#volverFinal').textContent = f.volver || 'Volver al cielo';
   }
 
   // el final tiene tres partes: fInicio («el mismo cielo» + cifras) → fCarta (su carta, hoja por hoja) → fFin (las páginas)
   let carta = [], hoja = -1, relojes = [];
   const fCarta = $('#fCarta'), fArriba = $('#fArriba'), fAbajo = $('#fAbajo'), fHoja = $('#fHoja');
-  const sinAnim = () => reducido || document.body.classList.contains('sin-anim');
+  const sinAnim = instante;
 
-  function mostrarParte(id) {                 // una de las tres partes; sus líneas aparecen una tras otra
-    for (const p of ['fInicio', 'fCarta', 'fFin']) $('#' + p).hidden = p !== id;
-    finalEl.classList.toggle('en-carta', id === 'fCarta');
-    finalEl.scrollTop = 0;
-    if (id === 'fCarta') return;
+  // una de las tres partes; la que estaba se desvanece y entra la otra, y sus líneas aparecen una tras otra.
+  // luego(): lo que hay que hacer ya con la parte a la vista (la carta mide su sitio para la letra)
+  function mostrarParte(id, luego) {
+    const partes = ['fInicio', 'fCarta', 'fFin'].map((x) => $('#' + x)), nueva = $('#' + id);
+    const vieja = partes.find((x) => x !== nueva && abierto(x));
     relojes.forEach(clearTimeout); relojes = [];
-    const ls = [...$('#' + id).querySelectorAll('.linea')].filter((x) => !x.hidden);
-    ls.forEach((x) => x.classList.remove('ve'));
-    ls.forEach((x, k) => relojes.push(setTimeout(() => x.classList.add('ve'), sinAnim() ? 0 : 300 + k * (id === 'fFin' ? 350 : 650))));
+    const entrar = () => {
+      partes.forEach((x) => { if (x !== nueva) { x.hidden = true; x.classList.remove('sale'); } });
+      nueva.classList.remove('sale'); nueva.hidden = false;
+      finalEl.classList.toggle('en-carta', id === 'fCarta');
+      finalEl.scrollTop = 0;
+      if (luego) luego();
+      if (id === 'fCarta') return;
+      const ls = [...nueva.querySelectorAll('.linea')].filter((x) => !x.hidden);
+      ls.forEach((x) => x.classList.remove('ve'));
+      ls.forEach((x, k) => relojes.push(setTimeout(() => x.classList.add('ve'), sinAnim() ? 0 : 250 + k * (id === 'fFin' ? 300 : 600))));
+    };
+    if (vieja && !sinAnim()) { vieja.classList.add('sale'); relojes.push(setTimeout(entrar, 420)); } else entrar();
   }
 
   function irAlFinal() {
     alejar(false); cerrarFicha(); armarFinal();
-    finalEl.hidden = false; vioFinal = true; botones();
+    ver(finalEl, true); vioFinal = true; botones();
     mostrarParte('fInicio');
   }
 
@@ -770,11 +866,34 @@
     return 15;
   }
 
+  // pasar de hoja: la hoja y sus mensajes se desvanecen y entra la otra (nada cambia de golpe)
+  let pasando = 0;
   function verHoja(k) {
-    if (!carta.length) { mostrarParte('fFin'); return; }
+    if (!carta.length || k >= carta.length) { mostrarParte('fFin'); return; }
     if (k < 0) { mostrarParte('fInicio'); return; }
-    if (k >= carta.length) { mostrarParte('fFin'); return; }
-    hoja = k; mostrarParte('fCarta');
+    const gen = ++pasando, pintar = () => { if (gen === pasando) pintarHoja(k); };
+    if (!abierto(fCarta)) { mostrarParte('fCarta', pintar); return; }
+    relojes.forEach(clearTimeout); relojes = [];
+    if (sinAnim()) { pintar(); return; }
+    fCarta.classList.add('pasa');
+    relojes.push(setTimeout(() => { fCarta.classList.remove('pasa'); pintar(); }, 400));
+  }
+
+  // un globo nuevo entra desde abajo y los que ya estaban suben deslizándose (como en un chat), sin saltos
+  function ponerGlobo(cont, el) {
+    if (sinAnim() || !el.animate) { cont.appendChild(el); return; }
+    const antes = [...cont.children].map((c) => [c, c.getBoundingClientRect().top]);
+    cont.appendChild(el);
+    const curva = { duration: 900, easing: 'cubic-bezier(.22,.75,.25,1)' };
+    for (const [c, y0] of antes) {
+      const dy = y0 - c.getBoundingClientRect().top;
+      if (Math.abs(dy) > 0.5) c.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], curva);
+    }
+    el.animate([{ opacity: 0, transform: 'translateY(18px) scale(.96)' }, { opacity: 1, transform: 'none' }], { ...curva, fill: 'backwards' });
+  }
+
+  function pintarHoja(k) {
+    hoja = k;
     relojes.forEach(clearTimeout); relojes = [];
     const P = carta[k], ultima = k === carta.length - 1;
     fHoja.classList.add('cambia');
@@ -782,7 +901,7 @@
     $('#fFirma').hidden = !(ultima && $('#fFirma').textContent);
     $('#fPosdata').hidden = !(ultima && $('#fPosdata').childElementCount);
     $('#fNum').textContent = `${k + 1} / ${carta.length}`;
-    $('#fAdelante').setAttribute('aria-label', ultima ? 'nuestras páginas' : 'siguiente');
+    $('#fAdelante').setAttribute('aria-label', ultima ? 'Nuestras páginas' : 'Siguiente');
     fArriba.replaceChildren(); fAbajo.replaceChildren();
     ajustarLetra();
     void fHoja.offsetWidth; fHoja.classList.remove('cambia');
@@ -790,8 +909,8 @@
     const F = P.fondo || [], aA = fArriba.clientHeight, aB = fAbajo.clientHeight;
     const nA = aA + aB > 0 ? Math.round(F.length * aA / (aA + aB)) : 0;
     F.forEach((g, i) => {
-      const poner = () => (i < nA ? fArriba : fAbajo).appendChild(globoFondo(g));
-      if (sinAnim()) poner(); else relojes.push(setTimeout(poner, 500 + i * 1500));
+      const poner = () => ponerGlobo(i < nA ? fArriba : fAbajo, globoFondo(g));
+      if (sinAnim()) poner(); else relojes.push(setTimeout(poner, 700 + i * 1600));
     });
   }
 
@@ -807,11 +926,11 @@
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) verHoja(hoja + (dx < 0 ? 1 : -1));
   }, { passive: true });
   addEventListener('keydown', (e) => {
-    if (finalEl.hidden || fCarta.hidden) return;
+    if (!abierto(finalEl) || !abierto(fCarta)) return;
     if (e.key === 'ArrowRight') verHoja(hoja + 1); else if (e.key === 'ArrowLeft') verHoja(hoja - 1);
   });
-  addEventListener('resize', () => { if (!finalEl.hidden && !fCarta.hidden) ajustarLetra(); });
-  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); relojes.forEach(clearTimeout); finalEl.hidden = true; botones(); });
+  addEventListener('resize', () => { if (abierto(finalEl) && abierto(fCarta)) ajustarLetra(); });
+  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); relojes.forEach(clearTimeout); ver(finalEl, false); botones(); });
   alFinalBtn.addEventListener('click', (e) => { e.stopPropagation(); irAlFinal(); });
   finalEl.addEventListener('click', (e) => e.stopPropagation());
 
@@ -838,10 +957,11 @@
   // ---------- empezar ----------
   async function empezar(datos) {
     preparar(datos);
-    entrada.hidden = true; cielo.hidden = false;
+    cielo.hidden = false; ver(entrada, false);   // la clave se desvanece encima del cielo (estilo.css)
     medir(); requestAnimationFrame(bucle);
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
-      estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas };
+      estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
+      corazon: () => luzCorazon + velo };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
@@ -868,19 +988,23 @@
     if (D.tunel) await tunel();
     if (q.has('tunel')) return;                                      // ?tunel=…: solo la foto del túnel
     visibleHasta = 0; foco = { d: dias[0] };                         // el primer mensaje, ya estrella
+    dias[0].tv = performance.now();
+    grupos[0].dias.forEach((d) => { d.tv = 1e15; });                  // las de «antes» nacen cuando les toque (no de golpe)
     if (q.has('medir') && estadisticas) {    // ?medir: cómo le fue al teléfono con el túnel (para probarlo en el suyo)
       const e = estadisticas;
-      await decir([['chica', `túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95})`]], true);
+      await decir([['chica', `Túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95})`]], true);
     }
     await decir(T().primera, true);
-    foco.vuela = performance.now(); relato.innerHTML = '';
-    await espera(reducido ? 0 : 1000);
+    foco.vuela = performance.now(); callar();
+    await espera(reducido ? 0 : 1700);                               // lo que tarda en volar a su sitio
     const cero = grupos[0].dias.find((d) => d.f === '2024-12-14') || grupos[0].dias[0];
     foco = cero ? { d: cero } : null;
+    const tc = performance.now();
+    grupos[0].dias.forEach((d) => { d.tv = d === cero ? tc : tc + 1600; });   // la otra de «antes», cuando la cero ya llegó
     await decir(T().cero, true);
     if (foco) foco.vuela = performance.now();
-    relato.innerHTML = '';
-    await espera(reducido ? 0 : 1100);
+    callar();
+    await espera(reducido ? 0 : 1700);
     llenar();
   }
 

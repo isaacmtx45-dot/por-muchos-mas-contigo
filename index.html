@@ -5,26 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05061a">
 <meta name="robots" content="noindex">
-<title>el mismo cielo ✨</title>
-<meta property="og:title" content="el mismo cielo ✨">
-<meta property="og:description" content="para Sara">
+<title>El mismo cielo ✨</title>
+<meta property="og:title" content="El mismo cielo ✨">
+<meta property="og:description" content="Para Sara">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
 <main id="entrada" class="entrada">
   <form id="formClave" novalidate autocomplete="off">
     <p class="astro" aria-hidden="true">✦</p>
-    <h1>para Sara</h1>
-    <label for="clave">la clave de siempre:<br><strong>el día de la confesión</strong></label>
+    <h1>Para Sara</h1>
+    <label for="clave">La clave de siempre:<br><strong>El día de la confesión</strong></label>
     <input id="clave" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ddmmaaaa" maxlength="14">
-    <p class="ayuda">solo números · día, mes y año</p>
-    <button type="submit" id="abrir">abrir</button>
+    <p class="ayuda">Solo números · día, mes y año</p>
+    <button type="submit" id="abrir">Abrir</button>
     <p id="aviso" class="aviso" role="status" aria-live="polite"></p>
   </form>
 </main>
 
 <section id="cielo" class="cielo" hidden>
-  <canvas id="lienzo" aria-label="un cielo con una estrella por cada día desde el primer mensaje"></canvas>
+  <canvas id="lienzo" aria-label="Un cielo con una estrella por cada día desde el primer mensaje"></canvas>
 
   <div id="relato" class="relato" aria-live="polite"></div>
 
@@ -38,13 +38,13 @@
     <p class="total"><b id="nTotal">0</b> mensajes</p>
   </div>
 
-  <button id="saltar" class="saltar" type="button" hidden>saltar ›</button>
+  <button id="saltar" class="saltar" type="button" hidden>Saltar ›</button>
 
   <nav id="barra" class="barra" hidden>
-    <button id="volver" type="button" hidden>‹ todo el cielo</button>
-    <p id="pista" class="pista">toca un mes para acercarte</p>
-    <button id="jugar" type="button" hidden>jugar ✦</button>
-    <button id="alFinal" type="button" hidden>final ✦</button>
+    <button id="volver" type="button" hidden>‹ Todo el cielo</button>
+    <p id="pista" class="pista">Toca un mes para acercarte</p>
+    <button id="jugar" type="button" hidden>Jugar ✦</button>
+    <button id="alFinal" type="button" hidden>Final ✦</button>
   </nav>
 
   <section id="final" class="final" hidden aria-live="polite">
@@ -54,7 +54,7 @@
       <blockquote id="fCita" class="f-cita linea"></blockquote>
       <h2 id="fTitulo" class="f-titulo linea"></h2>
       <p id="fCuenta" class="f-cuenta linea"></p>
-      <div id="fMensaje" class="f-mensaje vacio linea" hidden><p>aquí va el mensaje de Isaac</p></div>
+      <div id="fMensaje" class="f-mensaje vacio linea" hidden><p>Aquí va el mensaje de Isaac</p></div>
       <button id="fLeer" class="siguiente linea" type="button"></button>
     </div>
     <!-- 2 · su carta, un párrafo por hoja, con mensajes reales de fondo arriba y abajo -->
@@ -67,16 +67,16 @@
       </div>
       <div id="fAbajo" class="f-chat" aria-hidden="true"></div>
       <nav class="f-nav">
-        <button id="fAtras" type="button" aria-label="anterior">‹</button>
+        <button id="fAtras" type="button" aria-label="Anterior">‹</button>
         <span id="fNum"></span>
-        <button id="fAdelante" type="button" aria-label="siguiente">›</button>
+        <button id="fAdelante" type="button" aria-label="Siguiente">›</button>
       </nav>
     </div>
     <!-- 3 · C · «nuestras páginas» -->
     <div id="fFin" class="final-in" hidden>
       <h3 id="fPaginas" class="f-paginas linea"></h3>
       <div id="tarjetas" class="tarjetas linea"></div>
-      <button id="fReleer" class="siguiente suave linea" type="button">‹ leer otra vez</button>
+      <button id="fReleer" class="siguiente suave linea" type="button">‹ Leer otra vez</button>
       <button id="volverFinal" class="siguiente linea" type="button"></button>
     </div>
   </section>
@@ -87,11 +87,11 @@
     <blockquote id="dicho" class="cita"></blockquote>
     <div id="opciones" class="opciones"></div>
     <p id="respuesta" class="cifras" hidden></p>
-    <button id="siguiente" class="siguiente" type="button" hidden>siguiente ›</button>
+    <button id="siguiente" class="siguiente" type="button" hidden>Siguiente ›</button>
   </article>
 
   <article id="ficha" class="ficha" hidden role="dialog" aria-modal="false" aria-labelledby="fichaFecha">
-    <button id="cerrarFicha" class="cerrar" type="button" aria-label="cerrar">×</button>
+    <button id="cerrarFicha" class="cerrar" type="button" aria-label="Cerrar">×</button>
     <p id="fichaEspecial" class="especial" hidden></p>
     <h2 id="fichaFecha"></h2>
     <blockquote id="fichaCita" class="cita" hidden></blockquote>
