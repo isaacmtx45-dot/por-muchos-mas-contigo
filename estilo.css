@@ -114,6 +114,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 @keyframes sube { from { opacity: 0; transform: translate(-50%, 18px); } }
 /* otra estrella con la ficha ya abierta, u otra ronda del juego: el contenido se funde con el nuevo */
+/* lo viejo se desvanece (.vacia) y la caja va de su alto viejo al nuevo (pagina.js, cambiarCaja / estirar) */
+.ficha { transition: height .45s var(--curva); }
+.ficha[style*="height"] { overflow: hidden; }
+.ficha > * { transition: opacity .2s ease; }
+.ficha.vacia > * { opacity: 0; }
 .ficha.otra > * { animation: aparece .6s var(--curva) both; }
 .ficha h2 { font-family: var(--serif); font-weight: 400; font-size: 21px; margin: 0 34px 10px 0; }
 .ficha .cerrar {

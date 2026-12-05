@@ -10,7 +10,7 @@
   const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fmt = (n) => Number(n).toLocaleString('es-CO');
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const MES3 = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const COLOR = { ig: [255, 126, 182], wa: [94, 230, 160], tt: [111, 214, 255] };
   const RED = { ig: 'Instagram', wa: 'WhatsApp', tt: 'TikTok' };
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -106,7 +106,7 @@
     const antes = D.especiales.filter((e) => e.fecha < D.inicio)
       .map((e) => ({ f: e.fecha, ig: 0, wa: 0, tt: 0, n: 0, i: -1, ac: { ig: 0, wa: 0, tt: 0 }, esp: especiales.get(e.fecha), antes: true }));
     antes.forEach((d) => porFecha.set(d.f, d));
-    grupos = [{ clave: 'antes', etiqueta: 'antes', dias: antes }];
+    grupos = [{ clave: 'antes', etiqueta: 'Antes', dias: antes }];
     for (const d of dias) {
       const k = d.f.slice(0, 7);
       if (grupos[grupos.length - 1].clave !== k) {
@@ -134,7 +134,7 @@
   let W = 0, H = 0, dpr = 1, R = 20;
   const vista = { s: 1, x: 0, y: 0 };            // transformación actual (zoom)
   let anim = null, zoomG = -1, visibleHasta = -2, tiempo0 = performance.now(), seleccion = null, foco = null;
-  let selT = 0, selVieja = null, selViejaT = 0, tAnt = 0, velo = 0, luzCorazon = 0;
+  let selT = 0, selVieja = null, selViejaT = 0, tAnt = 0, velo = 0, luzCorazon = 0, luzNombres = 1;
 
   function medir() {
     dpr = Math.min(devicePixelRatio || 1, 2);
@@ -186,7 +186,7 @@
     // nombres de los meses (solo en el cielo entero): aparecen con su primera estrella y se apagan al acercar
     if (vista.s < 1.6 && !abierto(finalEl)) {
       ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#b9b3d6';
-      const base = Math.max(0, 1 - (vista.s - 1) * 1.6) * 0.7;
+      const base = Math.max(0, 1 - (vista.s - 1) * 1.6) * 0.7 * luzNombres;
       grupos.forEach((g) => {
         if (g.dias.length && (g.clave === 'antes' ? visibleHasta >= -1 : g.dias[0].i <= visibleHasta)) {
           ctx.globalAlpha = base * nace(g.dias[0]) * g.luz;
@@ -277,6 +277,8 @@
     const jugando = !!(J && J.activo);
     velo = ya ? (jugando ? 0.84 : 0) : hacia(velo, jugando ? 0.84 : 0, dt, 300);
     luzCorazon = ya ? (jugando ? 1 : 0) : hacia(luzCorazon, jugando ? 1 : 0, dt, jugando ? 300 : 450);
+    const habla = relato.childElementCount > 0 && !relato.querySelector('.sale');
+    luzNombres = ya ? (habla ? 0 : 1) : hacia(luzNombres, habla ? 0 : 1, dt, 350);
     if (anim) {
       const k = Math.min((t - anim.t0) / anim.dur, 1), e = suave(k);
       vista.s = anim.de.s + (anim.a.s - anim.de.s) * e;
@@ -462,10 +464,10 @@
           if (dia !== TN.diaAnt) {
             TN.diaAnt = dia;
             const e = (especiales.get(dias[dia].f) || []).find((x) => x.titulo !== 'Un 30 más');
-            if (e) { TN.titulo = e.titulo; TN.tTitulo = ts; }
+            if (e) { TN.titulo = e.titulo; TN.tTitulo = ts; TN.fTitulo = dias[dia].f; }
             contar(dias[dia]);
           }
-          if (TN.titulo && ts - TN.tTitulo < 1100) $('#fechaCorre').textContent = `${larga(dias[TN.diaAnt].f)} · ${TN.titulo}`;
+          if (TN.titulo && ts - TN.tTitulo < 1100) $('#fechaCorre').textContent = `${larga(TN.fTitulo)} · ${TN.titulo}`;   // la fecha de ESE día, no la que va pasando
         }
         if (tf != null) { requestAnimationFrame(paso); return; }
         if (u >= 1) {
@@ -589,7 +591,12 @@
     };
     const firma = JSON.stringify(e) + jugarBtn.textContent, estaba = abierto(barra);
     ver(barra, explorando && !enFinal);
-    ver(tablero, !(enZoom || jugando || enFinal));
+    // las cifras de abajo no aparecen ENCIMA de una ficha que se está yendo: esperan a que se vaya
+    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl));
+    clearTimeout(tablero._tarde);
+    if (conCifras() && !abierto(tablero) && ficha.classList.contains('sale') && !instante())
+      tablero._tarde = setTimeout(() => ver(tablero, conCifras()), 420);
+    else ver(tablero, conCifras());
     clearTimeout(barraReloj);
     if (!estaba || instante()) { aplicar(); barra._firma = firma; return; }
     if (barra._firma === firma) { barra.classList.remove('cambia'); return; }
@@ -623,7 +630,9 @@
     if (seleccion && seleccion !== d) { selVieja = seleccion; selViejaT = performance.now(); }
     if (seleccion !== d) selT = performance.now();
     seleccion = d;
-    if (abierto(ficha) && !instante()) { ficha.classList.remove('otra'); void ficha.offsetWidth; ficha.classList.add('otra'); }
+    cambiarCaja(ficha, () => llenarFicha(d));
+  }
+  function llenarFicha(d) {
     const esp = d.esp || [];
     const ftit = $('#fichaEspecial');
     ftit.hidden = !esp.length;
@@ -657,6 +666,29 @@
       if (dx || dy) irA({ s: v.s, x: v.x + dx, y: v.y + dy }, 750);
     }
   }
+  // una caja ya abierta (la ficha o la ronda del juego) que cambia de contenido: lo viejo se desvanece, la caja se estira o
+  // se encoge hasta su alto nuevo y lo nuevo entra. Antes lo viejo se borraba en un cuadro y la caja saltaba de alto.
+  function cambiarCaja(el, llenar) {
+    const gen = el._gen = (el._gen || 0) + 1;
+    clearTimeout(el._alto);
+    if (!abierto(el) || instante()) { el.classList.remove('vacia', 'otra'); el.style.height = ''; llenar(); return; }
+    el.classList.remove('otra'); el.classList.add('vacia');
+    setTimeout(() => {
+      if (el._gen !== gen) return;
+      estirar(el, () => { llenar(); el.classList.remove('vacia'); el.classList.add('otra'); });
+    }, 200);
+  }
+  // cambia algo dentro de una caja abierta y la caja va de su alto viejo al nuevo, sin salto
+  function estirar(el, cambiar) {
+    clearTimeout(el._alto);
+    if (!abierto(el) || instante()) { el.style.height = ''; cambiar(); return; }
+    const h0 = el.offsetHeight;
+    el.style.height = ''; cambiar();
+    const h1 = el.offsetHeight;
+    if (Math.abs(h1 - h0) < 2) return;
+    el.style.height = h0 + 'px'; void el.offsetWidth; el.style.height = h1 + 'px';
+    el._alto = setTimeout(() => { el.style.height = ''; }, 480);
+  }
   // A · el guiño de cada página: un pedacito de cada una, con lo que ella dijo ese día
   function guino(g) {
     const citas = (ls) => `<blockquote class="cita">«${ls.map((l) => esc(l.texto)).join(' / ')}»<small>${quien(ls[0].quien)}, ${ls[0].hora}</small></blockquote>`;
@@ -686,6 +718,8 @@
   }
   function cerrarFicha() {
     const corrida = abierto(ficha) && zoomG >= 0;
+    ficha._gen = (ficha._gen || 0) + 1;            // un cambio de estrella a medias ya no se aplica
+    ficha.classList.remove('vacia'); ficha.style.height = '';
     ver(ficha, false);
     if (seleccion) { selVieja = seleccion; selViejaT = performance.now(); }
     seleccion = null;
@@ -736,13 +770,14 @@
   function jugar() {
     alejar(false); cerrarFicha();
     J = { k: 0, puntos: [], aciertos: 0, activo: true, terminado: false };
+    juegoEl._gen = (juegoEl._gen || 0) + 1; juegoEl.classList.remove('vacia', 'otra'); juegoEl.style.height = '';
+    llenarRonda();                                   // la primera ronda ya llena antes de aparecer (no se ve la vieja)
     ver(juegoEl, true); botones();
-    ronda();
   }
 
-  function ronda() {
+  function ronda() { cambiarCaja(juegoEl, llenarRonda); }   // la ronda nueva entra suave (la caja va a su alto nuevo)
+  function llenarRonda() {
     const r = D.juego[J.k];
-    if (J.k && !instante()) { juegoEl.classList.remove('otra'); void juegoEl.offsetWidth; juegoEl.classList.add('otra'); }   // la ronda nueva entra suave
     $('#ronda').textContent = `Ronda ${J.k + 1} de ${D.juego.length}`;
     $('#pregunta').textContent = PREG[r.tipo];
     const dicho = $('#dicho'); dicho.hidden = false; dicho.textContent = `«${r.texto}»`;
@@ -769,21 +804,25 @@
     resp.innerHTML = `${ok ? '¡Sí!' : 'No…'} Lo dijo ${quien(r.quien)}, el ${larga(r.fecha)}, por ${RED[r.red]}` +
       `${r.tipo === 'cuando' ? (r.antes ? ' (antes de ser pétalos)' : ' (ya éramos pétalos)') : ''}.` +
       (r.pista ? `<br><span>${esc(r.pista)}</span>` : '');
-    resp.hidden = false; sig.hidden = false;
-    sig.textContent = J.k + 1 < D.juego.length ? 'Siguiente ›' : 'Ver la constelación';
+    estirar(juegoEl, () => {                          // la respuesta aparece y la caja crece despacio, no de golpe
+      resp.hidden = false; sig.hidden = false;
+      sig.textContent = J.k + 1 < D.juego.length ? 'Siguiente ›' : 'Ver la constelación';
+    });
   }
 
   sig.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (juegoEl.classList.contains('vacia')) return;   // ya está cambiando de ronda: un 2.º toque no se salta una
     if (J.terminado) { salirDelJuego(); return; }
     J.k++;
     if (J.k < D.juego.length) { ronda(); return; }
     J.terminado = true; J.tCierre = performance.now(); seleccion = null;
-    if (!instante()) { juegoEl.classList.remove('otra'); void juegoEl.offsetWidth; juegoEl.classList.add('otra'); }
-    $('#ronda').textContent = 'La constelación';
-    $('#pregunta').textContent = `Acertaste ${J.aciertos} de ${D.juego.length}`;
-    $('#dicho').hidden = true; opciones.hidden = true;
-    resp.textContent = 'Cada frase encendió una estrella'; sig.textContent = 'Seguir ›';
+    cambiarCaja(juegoEl, () => {
+      $('#ronda').textContent = 'La constelación';
+      $('#pregunta').textContent = `Acertaste ${J.aciertos} de ${D.juego.length}`;
+      $('#dicho').hidden = true; opciones.hidden = true;
+      resp.textContent = 'Cada frase encendió una estrella'; sig.textContent = 'Seguir ›';
+    });
   });
 
   function salirDelJuego() {           // el juego termina en el final
