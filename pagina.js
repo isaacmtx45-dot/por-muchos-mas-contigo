@@ -309,8 +309,8 @@
     const n = Math.floor(v16.length / paso0), v = new Uint16Array(n);
     for (let i = 0; i < n; i++) v[i] = v16[Math.floor(i * paso0)];
     const nd = (porFecha.get(hasta) || dias[dias.length - 1]).i + 1;
-    const cuenta = new Uint32Array(nd + 1);
-    for (let i = 0; i < n; i++) cuenta[v[i] & 1023]++;
+    const cuenta = new Uint32Array(nd + 1), ini = new Int32Array(nd + 1).fill(-1);   // ini: el primer globo de cada día
+    for (let i = 0; i < n; i++) { const d = v[i] & 1023; cuenta[d]++; if (ini[d] < 0) ini[d] = i; }
     const s = new Float32Array(n), X = new Float32Array(n), Y = new Float32Array(n), al = azar(42);
     let j0 = 0;
     for (let i = 0; i < n; i++) {
@@ -326,7 +326,7 @@
     const ultimo = { ...t.ultimo, s: s[n - 1] + 2e-4, X: (t.ultimo.q === 'S' ? -1 : 1) * 0.22, Y: 0.05, ultimo: true };
     leg.push(ultimo);
     return {
-      n, v, s, X, Y, leg, nd, ultimo, primero: t.primero, seg: (t.segundos || 14) * 1000,
+      n, v, s, X, Y, leg, nd, ultimo, primero: t.primero, seg: (t.segundos || 14) * 1000, cuenta, ini, cifras: '',
       cam0: ultimo.s + PROF_LEG * 0.2, cam: ultimo.s + PROF_LEG * 0.2, paso: 1, visto: new Uint8Array(n),
       frames: 0, dts: [], tAnt: 0, legVistos: new Set(), sprites: new Map(), titulo: '', tTitulo: 0, diaAnt: -1, llega: 0,
     };
@@ -465,13 +465,20 @@
             TN.diaAnt = dia;
             const e = (especiales.get(dias[dia].f) || []).find((x) => x.titulo !== 'Un 30 más');
             if (e) { TN.titulo = e.titulo; TN.tTitulo = ts; TN.fTitulo = dias[dia].f; }
-            contar(dias[dia]);
+            $('#fechaCorre').textContent = larga(dias[dia].f);
           }
+          // las cuentas bajan también DENTRO del día (él, 5-dic: al llegar al primer mensaje decía 446, los del día entero):
+          // lo de los días anteriores + la parte de ese día que todavía queda detrás de la cámara
+          const prev = dia > 0 ? dias[dia - 1].ac : { ig: 0, wa: 0, tt: 0 }, dd = dias[dia];
+          const fr = a > 0 && TN.cuenta[dia] ? (a - TN.ini[dia]) / TN.cuenta[dia] : 0;
+          const c = { ig: prev.ig + Math.round(dd.ig * fr), wa: prev.wa + Math.round(dd.wa * fr), tt: prev.tt + Math.round(dd.tt * fr) };
+          if (c.ig + c.wa + c.tt === 0) c.ig = 1;          // nunca menos que el primer mensaje
+          cifrasTunel(c);
           if (TN.titulo && ts - TN.tTitulo < 1100) $('#fechaCorre').textContent = `${larga(TN.fTitulo)} · ${TN.titulo}`;   // la fecha de ESE día, no la que va pasando
         }
         if (tf != null) { requestAnimationFrame(paso); return; }
         if (u >= 1) {
-          contar(dias[0]);
+          cifrasTunel({ ig: 1, wa: 0, tt: 0 });          // el primer mensaje de todos («Más respetico…», Instagram): 1
           $('#fechaCorre').textContent = `${TN.primero.fecha} · ${TN.primero.hora}`;
           ver(saltarBtn, false);
           const fin = () => {
@@ -485,6 +492,14 @@
       };
       requestAnimationFrame(paso);
     });
+  }
+
+  function cifrasTunel(c) {                    // en cada cuadro: solo se toca la página si la cifra cambió
+    const k = `${c.ig}|${c.wa}|${c.tt}`;
+    if (TN && TN.cifras === k) return;
+    if (TN) TN.cifras = k;
+    $('#nIg').textContent = fmt(c.ig); $('#nWa').textContent = fmt(c.wa); $('#nTt').textContent = fmt(c.tt);
+    $('#nTotal').textContent = fmt(c.ig + c.wa + c.tt);
   }
 
   let estadisticas = null;
@@ -517,8 +532,10 @@
     relato.appendChild(p);
     setTimeout(() => p.classList.add('ve'), reducido ? 0 : 400 + lineas.length * 700);
     return new Promise((res) => {
-      const f = () => { cielo.removeEventListener('click', f); res(); };
+      // «Saltar» también sirve de toque (en el llenado se ve; antes del llenado está escondido)
+      const f = () => { cielo.removeEventListener('click', f); saltarBtn.removeEventListener('click', f); res(); };
       setTimeout(() => cielo.addEventListener('click', f), reducido ? 0 : 600);
+      saltarBtn.addEventListener('click', f);
     });
   }
 
@@ -549,7 +566,7 @@
       if (pausas.has(i) && !reducido) {
         const r = pausas.get(i); pausas.delete(i);
         const ls = T().red(r);
-        await decir(ls, false); await espera(1900 + ls.length * 700); await callar();
+        await decir(ls, true); await callar();   // espera el toque, como lo demás (él, 5-dic: antes pasaba sola)
       }
       i++;
       if (paso) await espera(paso);
