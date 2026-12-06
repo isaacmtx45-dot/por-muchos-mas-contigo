@@ -557,6 +557,8 @@
     const ultimo = dias.findIndex((d) => d.f > hasta), fin = (ultimo < 0 ? dias.length : ultimo) - 1;
     const pausas = new Map();
     for (const r of ['wa', 'tt']) if (D.primeras[r]) { const d = porFecha.get(D.primeras[r].fecha); if (d) pausas.set(d.i, r); }
+    const an = D.textos && D.textos.anio, dAn = an && porFecha.get(an.fecha);   // el año (26-mar-2026), también con toque
+    if (dAn && dAn.i >= 0 && !pausas.has(dAn.i)) pausas.set(dAn.i, 'anio');
     const total = reducido ? 0 : 13000, paso = total / Math.max(fin, 1);
     let i = 0;
     while (i <= fin && !saltado) {
@@ -565,7 +567,7 @@
       visibleHasta = i; contar(dias[i]);
       if (pausas.has(i) && !reducido) {
         const r = pausas.get(i); pausas.delete(i);
-        const ls = T().red(r);
+        const ls = r === 'anio' ? an.lineas : T().red(r);
         await decir(ls, true); await callar();   // espera el toque, como lo demás (él, 5-dic: antes pasaba sola)
       }
       i++;
