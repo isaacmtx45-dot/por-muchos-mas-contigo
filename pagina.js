@@ -568,7 +568,11 @@
       if (pausas.has(i) && !reducido) {
         const r = pausas.get(i); pausas.delete(i);
         const ls = r === 'anio' ? an.lineas : T().red(r);
+        // en la primera vez de una red, las cifras van hasta ESE mensaje (su red dice 1), no el día entero (él, 5-dic, chat 16)
+        const c = r !== 'anio' && D.primeras[r].cuenta;
+        if (c) contar({ f: dias[i].f, ac: c });
         await decir(ls, true); await callar();   // espera el toque, como lo demás (él, 5-dic: antes pasaba sola)
+        if (c) contar(dias[i]);
       }
       i++;
       if (paso) await espera(paso);

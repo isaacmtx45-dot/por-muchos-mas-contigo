@@ -64,6 +64,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   text-align: center; pointer-events: none; font-family: var(--serif); line-height: 1.45;
 }
 .relato .linea { opacity: 0; transform: translateY(10px); transition: opacity 1.1s var(--curva), transform 1.1s var(--curva); margin: 0 0 10px; }
+/* halo oscuro suave detrás de cada letra, sin caja: en el teléfono el texto del año caía encima de los racimos de estrellas y
+   los puntos atravesaban las letras (su video del 5-dic, chat 16) */
+.relato .linea { text-shadow: 0 0 3px var(--noche), 0 0 8px var(--noche), 0 0 16px var(--noche), 0 0 28px var(--noche); }
 .relato .linea.ve { opacity: 1; transform: none; }
 .relato .linea.sale { animation: none !important; opacity: 0; transform: translateY(-8px); transition-duration: .65s; }
 .relato .chica { font-family: var(--sans); font-size: 14px; color: var(--suave); letter-spacing: .5px; }
