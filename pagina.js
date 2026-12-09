@@ -90,6 +90,11 @@
 
   function preparar(datos) {
     D = datos;
+    // solo en la prueba local (?dev&rondas=N): repite las rondas hasta N, para ver el corazón con más preguntas
+    if (DEV && Number(q.get('rondas')) > 0 && D.juego.length) {
+      const n = Number(q.get('rondas')), j = D.juego;
+      D.juego = Array.from({ length: n }, (_, k) => j[k % j.length]);
+    }
     hasta = Object.values(D.hasta).sort().pop().slice(0, 10);
     for (const e of D.especiales) {
       if (!especiales.has(e.fecha)) especiales.set(e.fecha, []);
@@ -175,14 +180,36 @@
   let selT = 0, selVieja = null, selViejaT = 0, tAnt = 0, velo = 0, luzCorazon = 0, luzNombres = 1;
   // A · el cielo se corre al inclinar el teléfono (en el PC, con el mouse): las estrellas más que el fondo, como una ventana.
   // La posición «de reposo» se va acomodando sola a como ella tenga el teléfono, así nunca queda torcido.
-  const PAR = 12;                                  // cuánto se corre, como mucho, en px
-  const par = { x: 0, y: 0, mx: 0, my: 0, g0: null, b0: null };
+  // 9-dic (chat 20): en su A05s no se movía. Chrome de Android saca `deviceorientation` del giroscopio, y si el teléfono no
+  // lo tiene el evento llega vacío (gamma null) o no llega: entonces se calcula la inclinación con la gravedad del
+  // acelerómetro (`devicemotion`), que tienen todos. En el teléfono se corre más (12 px no se notaban en una pantalla chica).
+  const TOQUE = matchMedia('(pointer: coarse)').matches;
+  const PAR = TOQUE ? 22 : 12;                     // cuánto se corre, como mucho, en px
+  const GRADOS = TOQUE ? 16 : 22;                  // cuánto hay que inclinar para llegar al tope
+  const par = { x: 0, y: 0, mx: 0, my: 0, g0: null, b0: null, fuente: '', n: 0, gx: null, gy: null, gz: null };
+  function inclinar(g, b, fuente) {
+    if (par.fuente && par.fuente !== fuente) return;   // se queda con el primero que funcione
+    par.fuente = fuente; par.n++;
+    if (par.g0 == null) { par.g0 = g; par.b0 = b; }
+    par.g0 += (g - par.g0) * 0.002; par.b0 += (b - par.b0) * 0.002;   // el reposo se acomoda solo (~8 s)
+    par.mx = Math.max(-1, Math.min(1, (g - par.g0) / GRADOS));
+    par.my = Math.max(-1, Math.min(1, (b - par.b0) / GRADOS));
+  }
   addEventListener('deviceorientation', (e) => {
     if (e.gamma == null || e.beta == null) return;
-    if (par.g0 == null) { par.g0 = e.gamma; par.b0 = e.beta; }
-    par.g0 += (e.gamma - par.g0) * 0.004; par.b0 += (e.beta - par.b0) * 0.004;
-    par.mx = Math.max(-1, Math.min(1, (e.gamma - par.g0) / 22));
-    par.my = Math.max(-1, Math.min(1, (e.beta - par.b0) / 22));
+    inclinar(e.gamma, e.beta, 'giroscopio');
+  });
+  addEventListener('devicemotion', (e) => {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null || a.y == null || a.z == null) return;
+    if (par.fuente === 'giroscopio') return;
+    // el acelerómetro tiembla con la mano: se suaviza antes de sacar los ángulos
+    if (par.gx == null) { par.gx = a.x; par.gy = a.y; par.gz = a.z; }
+    par.gx += (a.x - par.gx) * 0.15; par.gy += (a.y - par.gy) * 0.15; par.gz += (a.z - par.gz) * 0.15;
+    const g = Math.atan2(-par.gx, par.gz) * 180 / Math.PI, b = Math.atan2(par.gy, par.gz) * 180 / Math.PI;
+    // si en el primer medio segundo ya llegó el giroscopio, este no se usa; si no, se queda el acelerómetro
+    if (!par.fuente && performance.now() - tiempo0 < 600) return;
+    inclinar(g, b, 'acelerómetro');
   });
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || !W) return;
@@ -821,20 +848,38 @@
   ficha.addEventListener('click', (e) => e.stopPropagation());
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  // ---------- el juego: 12 frases de toda la historia; cada respuesta enciende un punto del corazón ----------
+  // ---------- el juego: N frases de toda la historia (hoy 12; el 30-dic, más); cada respuesta enciende un punto del corazón ----------
   const juegoEl = $('#juego'), jugarBtn = $('#jugar'), opciones = $('#opciones'), resp = $('#respuesta'), sig = $('#siguiente');
   const PREG = { quien: '¿Quién lo dijo?', red: '¿En qué red fue?', cuando: '¿Antes o después de ser pétalos?' };
   let J = null;
 
-  function corazon(k, n) {          // el punto k de n sobre un corazón, en la mitad de arriba (abajo va la tarjeta)
-    const t = 2 * Math.PI * k / n, alto = H - 64 - 300, u = Math.min(W * 0.8 / 32, alto * 0.9 / 29);
-    const cy = 64 + (alto - 29 * u) / 2 + 12 * u;
-    return [W / 2 + 16 * Math.pow(Math.sin(t), 3) * u,
+  // 9-dic (chat 20): el 30-dic habrá MÁS rondas (él). Los puntos van repartidos por el LARGO del contorno (no por el ángulo,
+  // que los amontonaba en la punta de abajo y en el hoyito de arriba), y se achican si quedan muy juntos: sirve para N rondas.
+  let corCache = null;
+  function corazonPuntos(n) {
+    if (corCache && corCache.n === n && corCache.W === W && corCache.H === H) return corCache;
+    const alto = H - 64 - 300, u = Math.min(W * 0.8 / 32, alto * 0.9 / 29), cy = 64 + (alto - 29 * u) / 2 + 12 * u;
+    const f = (t) => [W / 2 + 16 * Math.pow(Math.sin(t), 3) * u,
       cy - (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * u];
+    const M = 720, fino = [], acum = [0];
+    for (let i = 0; i <= M; i++) {
+      fino.push(f(2 * Math.PI * i / M));
+      if (i) acum.push(acum[i - 1] + Math.hypot(fino[i][0] - fino[i - 1][0], fino[i][1] - fino[i - 1][1]));
+    }
+    const L = acum[M], p = [];
+    for (let k = 0, j = 0; k < n; k++) {
+      const meta = L * k / n;
+      while (j < M - 1 && acum[j + 1] < meta) j++;
+      const e = (meta - acum[j]) / ((acum[j + 1] - acum[j]) || 1);
+      p.push([fino[j][0] + (fino[j + 1][0] - fino[j][0]) * e, fino[j][1] + (fino[j + 1][1] - fino[j][1]) * e]);
+    }
+    corCache = { n, W, H, p, paso: L / n, esc: Math.min(1, L / n / 34) };   // esc: los puntos se achican si quedan juntos
+    return corCache;
   }
+  function corazon(k, n) { return corazonPuntos(n).p[k]; }   // el punto k de n, en la mitad de arriba (abajo va la tarjeta)
 
   function dibujarCorazon(t) {
-    const n = D.juego.length, P = J.puntos, base = luzCorazon, ahora = t + tiempo0;
+    const n = D.juego.length, P = J.puntos, base = luzCorazon, ahora = t + tiempo0, esc = corazonPuntos(n).esc;
     // cada línea nueva se dibuja de a poco desde el punto anterior (no aparece de golpe), y la que cierra el corazón también
     // (cada tramo va de su punto al siguiente por separado: si se responde rápido, no se tuerce el dibujo)
     const tramo = (tt) => (instante() ? 1 : sale(Math.max(0, Math.min((performance.now() - tt) / 800, 1))));
@@ -849,8 +894,9 @@
     ctx.stroke();
     for (let k = 0; k < n; k++) {
       const [x, y] = corazon(k, n), p = P[k];
-      if (!p) { ctx.strokeStyle = `rgba(255,255,255,${0.22 * base})`; ctx.beginPath(); ctx.arc(x, y, 3, 0, 6.2832); ctx.stroke(); continue; }
-      const brillo = instante() ? 1 : sale(Math.max(0, Math.min((performance.now() - p.t) / 700, 1))), r = (p.bien ? 5 : 4) * (0.6 + 0.4 * brillo);
+      // los sitios que faltan: a propósito (él, 9-dic: «déjalos, pero que se vean más tenues»), casi no se ven hasta encenderse
+      if (!p) { ctx.lineWidth = 1; ctx.strokeStyle = `rgba(255,255,255,${0.09 * base})`; ctx.beginPath(); ctx.arc(x, y, 2.4 * esc, 0, 6.2832); ctx.stroke(); continue; }
+      const brillo = instante() ? 1 : sale(Math.max(0, Math.min((performance.now() - p.t) / 700, 1))), r = (p.bien ? 5 : 4) * esc * (0.6 + 0.4 * brillo);
       const c = p.bien ? '255,224,138' : '214,214,236';
       const gr = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
       gr.addColorStop(0, `rgba(${c},${0.5 * base * brillo})`); gr.addColorStop(1, `rgba(${c},0)`);
@@ -1284,7 +1330,7 @@
     medir(); requestAnimationFrame(bucle);
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
-      corazon: () => luzCorazon + velo, par: () => ({ x: par.x, y: par.y }), sonido: () => Son.on,
+      corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), sonido: () => Son.on,
       hilo: () => HI && { n: HI.n, de: HI.ds.length }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
@@ -1318,7 +1364,7 @@
     grupos[0].dias.forEach((d) => { d.tv = 1e15; });                  // las de «antes» nacen cuando les toque (no de golpe)
     if (q.has('medir') && estadisticas) {    // ?medir: cómo le fue al teléfono con el túnel (para probarlo en el suyo)
       const e = estadisticas;
-      await decir([['chica', `Túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95})`]], true);
+      await decir([['chica', `Túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95}) · cielo: ${par.fuente || 'sin sensor'} (${par.n})`]], true);
     }
     vib(60);                                                         // N · la cuenta llegó a 1: el primer mensaje
     await decir(T().primera, true);
