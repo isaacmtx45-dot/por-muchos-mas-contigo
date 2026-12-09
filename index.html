@@ -44,7 +44,18 @@
     <button id="volver" type="button" hidden>‹ Todo el cielo</button>
     <p id="pista" class="pista">Toca un mes para acercarte</p>
     <button id="jugar" type="button" hidden>Jugar ✦</button>
+    <button id="mas" type="button" hidden aria-haspopup="true">Más ✦</button>
     <button id="alFinal" type="button" hidden>Final ✦</button>
+    <button id="sonido" class="sonido" type="button" aria-pressed="false" aria-label="Sonido">♪</button>
+  </nav>
+
+  <!-- E · «Ver nuestra historia»: de estrella especial en estrella especial (va arriba, en vez de la barra) -->
+  <nav id="recorrido" class="barra recorrido" hidden>
+    <button id="trAtras" type="button" aria-label="Anterior">‹</button>
+    <button id="trPausa" type="button" aria-label="Pausa">❚❚</button>
+    <span id="trNum" class="pista"></span>
+    <button id="trAdelante" type="button" aria-label="Siguiente">›</button>
+    <button id="trSalir" type="button">Salir</button>
   </nav>
 
   <section id="final" class="final" hidden aria-live="polite">
@@ -98,6 +109,24 @@
     <div id="fichaGuino" class="guino" hidden></div>
     <blockquote id="fichaFrase" class="frase" hidden></blockquote>
     <p id="fichaCifras" class="cifras"></p>
+    <p id="fichaLuna" class="luna" hidden></p>
+  </article>
+
+  <!-- «Más ✦»: los rincones del cielo -->
+  <article id="menu" class="ficha menu" hidden role="dialog" aria-labelledby="menuTit">
+    <button id="cerrarMenu" class="cerrar" type="button" aria-label="Cerrar">×</button>
+    <p id="menuTit" class="especial">Más del cielo</p>
+    <div id="menuOps" class="menu-ops"></div>
+  </article>
+
+  <!-- I · «Nuestro reloj»: los mensajes de cada hora -->
+  <article id="reloj" class="ficha reloj" hidden role="dialog" aria-labelledby="rTit">
+    <button id="cerrarReloj" class="cerrar" type="button" aria-label="Cerrar">×</button>
+    <p id="rTit" class="especial">Nuestro reloj</p>
+    <div id="esfera" class="esfera"></div>
+    <h2 id="rHora"></h2>
+    <p id="rCifra" class="cifras"></p>
+    <blockquote id="rFrase" class="frase" hidden></blockquote>
   </article>
 </section>
 <script src="pagina.js"></script>

@@ -107,6 +107,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   pointer-events: auto; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #ffffff33;
   background: #0009; font-size: 15px; transition: background .3s ease, border-color .3s ease;
 }
+/* O · el sonido: empieza apagado (tachado); encendido, dorado */
+.barra .sonido { min-width: 44px; padding: 0; font-size: 18px; color: var(--suave); position: relative; }
+.barra .sonido::after { content: ""; position: absolute; left: 12px; right: 12px; top: 50%; height: 1.5px; background: currentColor;
+  transform: rotate(-40deg); transition: opacity .3s ease; }
+.barra .sonido[aria-pressed="true"] { color: var(--oro); border-color: #ffe08a88; }
+.barra .sonido[aria-pressed="true"]::after { opacity: 0; }
 .pista { margin: 0; color: var(--suave); font-size: 14px; text-shadow: 0 1px 6px #000; }
 
 .ficha {
@@ -296,3 +302,36 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .f-globo { animation: none; } .f-hoja { transition: none; }
 }
 .final.en-carta { overflow: hidden; }
+
+/* C · la luna de esa noche, en la ficha */
+.luna { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #ffffff14;
+  color: var(--suave); font-size: 13px; line-height: 1.35; }
+.luna svg { flex: none; width: 30px; height: 30px; filter: drop-shadow(0 0 6px #fff4); }
+.luna b { color: var(--tinta); font-weight: 600; }
+
+/* ---------- «Más ✦» (el menú), E · el recorrido, I · el reloj ---------- */
+.barra #mas { border-color: #ffffff55; }
+.menu-ops { display: grid; gap: 10px; margin-top: 6px; }
+.menu-ops button {
+  display: block; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 14px;
+  border: 1px solid #ffffff2a; background: #ffffff0c; transition: background .3s ease, border-color .3s ease;
+}
+.menu-ops button:hover { background: #ffffff18; border-color: #ffe08a66; }
+.menu-ops b { display: block; font-family: var(--serif); font-weight: 400; font-size: 18px; }
+.menu-ops small { display: block; margin-top: 2px; color: var(--suave); font-size: 13px; }
+.recorrido { gap: 8px; }
+.recorrido button { padding: 0 14px; min-width: 44px; }
+.recorrido .pista { min-width: 64px; text-align: center; }
+.esfera { display: flex; justify-content: center; margin: 0 0 4px; }
+.esfera svg { width: min(230px, 30vh); height: min(230px, 30vh); touch-action: none; cursor: grab; overflow: visible; }
+.esfera text { font-family: var(--sans); font-size: 9px; fill: var(--suave); text-anchor: middle; dominant-baseline: middle; }
+.reloj h2 { margin: 0 0 4px; }
+.reloj h2 span { color: var(--oro); font-size: 15px; font-family: var(--sans); margin-left: 8px; }
+.reloj .frase { margin-top: 10px; }
+.barra button { white-space: nowrap; }
+@media (max-width: 480px) {          /* 412 px: pista + Jugar + Más + ♪ en un solo renglón de botones */
+  .barra { gap: 8px; padding: 0 8px; }
+  .barra button { padding: 0 13px; font-size: 14px; }
+  .pista { font-size: 13px; }
+}
+.relato.arriba { top: 27%; }        /* D · el hilo: el texto sobre los meses vacíos de 2025, no sobre los del hilo */

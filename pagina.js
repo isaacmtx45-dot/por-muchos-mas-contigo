@@ -126,6 +126,44 @@
     });
   }
 
+  // ---------- N · vibración corta en los momentos grandes (Android Chrome; en el PC no hace nada) ----------
+  const vib = (p) => { try { if (!instante() && navigator.vibrate) navigator.vibrate(p); } catch (e) { /* sin vibración */ } };
+
+  // ---------- O · sonido suave hecho por la página (Web Audio, sin archivos). Empieza APAGADO: lo enciende ella ----------
+  const Son = { ctx: null, on: false };
+  const ESCALA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];      // pentatónica de do: nunca desafina
+  function nota(f, cuando = 0, dur = 1.6, vol = 0.12) {
+    if (!Son.on || !Son.ctx) return;
+    const c = Son.ctx, t = c.currentTime + cuando;
+    for (const [m, v] of [[1, 1], [2.01, 0.28], [3.02, 0.1]]) {         // un tintineo: la nota y dos armónicos que se apagan antes
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = f * m;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * v, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur / m);
+      o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur / m + 0.05);
+    }
+  }
+  const tintineo = (k) => nota(ESCALA[((k % ESCALA.length) + ESCALA.length) % ESCALA.length]);
+  const acorde = () => { [0, 2, 4, 5].forEach((k, i) => nota(ESCALA[k], i * 0.09, 2.2, 0.09)); };
+  const grave = () => nota(261.63, 0, 1.2, 0.08);
+
+  // ---------- C · la luna de cada noche (fase calculada, sin internet: luna nueva de referencia 6-ene-2000 18:14 UTC) ----------
+  function luna(fecha) {
+    const [a, m, d] = fecha.split('-').map(Number);
+    const t = Date.UTC(a, m - 1, d, 2, 0) + 24 * 3600e3;               // esa noche, 9 p. m. en Colombia (2:00 UTC del día siguiente)
+    const edad = ((((t - Date.UTC(2000, 0, 6, 18, 14)) / 86400e3) / 29.530588853) % 1 + 1) % 1;
+    const luz = (1 - Math.cos(2 * Math.PI * edad)) / 2;
+    const nombre = edad < 0.034 || edad > 0.966 ? 'luna nueva' : edad < 0.216 ? 'luna creciente' : edad < 0.284 ? 'cuarto creciente'
+      : edad < 0.466 ? 'gibosa creciente' : edad < 0.534 ? 'luna llena' : edad < 0.716 ? 'gibosa menguante'
+        : edad < 0.784 ? 'cuarto menguante' : 'luna menguante';
+    // la parte iluminada: medio círculo del lado de la luz + el terminador (una elipse de ancho |cos|)
+    const r = 13, rx = Math.abs(Math.cos(2 * Math.PI * edad)) * r, crece = edad < 0.5, creciente = luz < 0.5;
+    const borde = crece ? 1 : 0, term = crece ? (creciente ? 0 : 1) : (creciente ? 1 : 0);
+    const svg = `<svg viewBox="-15 -15 30 30" aria-hidden="true"><circle r="${r}" fill="#2a2c4a"/>` +
+      (luz > 0.02 ? `<path fill="#f4efd8" d="M0 ${-r}A${r} ${r} 0 0 ${borde} 0 ${r}A${rx.toFixed(2)} ${r} 0 0 ${term} 0 ${-r}Z"/>` : '') + '</svg>';
+    return { edad, luz, nombre, svg };
+  }
+
   function azar(s) { // mulberry32: el mismo cielo cada vez
     return () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
@@ -135,6 +173,22 @@
   const vista = { s: 1, x: 0, y: 0 };            // transformación actual (zoom)
   let anim = null, zoomG = -1, visibleHasta = -2, tiempo0 = performance.now(), seleccion = null, foco = null;
   let selT = 0, selVieja = null, selViejaT = 0, tAnt = 0, velo = 0, luzCorazon = 0, luzNombres = 1;
+  // A · el cielo se corre al inclinar el teléfono (en el PC, con el mouse): las estrellas más que el fondo, como una ventana.
+  // La posición «de reposo» se va acomodando sola a como ella tenga el teléfono, así nunca queda torcido.
+  const PAR = 12;                                  // cuánto se corre, como mucho, en px
+  const par = { x: 0, y: 0, mx: 0, my: 0, g0: null, b0: null };
+  addEventListener('deviceorientation', (e) => {
+    if (e.gamma == null || e.beta == null) return;
+    if (par.g0 == null) { par.g0 = e.gamma; par.b0 = e.beta; }
+    par.g0 += (e.gamma - par.g0) * 0.004; par.b0 += (e.beta - par.b0) * 0.004;
+    par.mx = Math.max(-1, Math.min(1, (e.gamma - par.g0) / 22));
+    par.my = Math.max(-1, Math.min(1, (e.beta - par.b0) / 22));
+  });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !W) return;
+    par.mx = Math.max(-1, Math.min(1, (e.clientX / W - 0.5) * 2));
+    par.my = Math.max(-1, Math.min(1, (e.clientY / H - 0.5) * 2));
+  });
 
   function medir() {
     dpr = Math.min(devicePixelRatio || 1, 2);
@@ -178,9 +232,11 @@
     // estrellitas de fondo, quietas
     const al = azar(3);
     ctx.fillStyle = '#ffffff';
-    for (let k = 0; k < 140; k++) { ctx.globalAlpha = 0.05 + al() * 0.12; ctx.fillRect(al() * W, al() * H, 1, 1); }
+    const fx = par.x * 0.3, fy = par.y * 0.3;      // A · el fondo se corre poco (está lejos)
+    for (let k = 0; k < 140; k++) { ctx.globalAlpha = 0.05 + al() * 0.12; ctx.fillRect(al() * W + fx, al() * H + fy, 1, 1); }
     ctx.globalAlpha = 1;
     if (TN) { dibujarTunel(t); return; }
+    ctx.translate(par.x, par.y);                   // A · las estrellas y los meses, con toda la profundidad
     const ahora = t + tiempo0;
     const nace = (d) => (d.tv ? sale(Math.max(0, Math.min((ahora - d.tv) / 900, 1))) : 1);    // cada estrella nace despacio, no de golpe
     // nombres de los meses (solo en el cielo entero): aparecen con su primera estrella y se apagan al acercar
@@ -199,11 +255,13 @@
       if (d.antes ? visibleHasta < -1 : d.i > visibleHasta) continue;
       estrella(d, t, g.luz, nace(d));
     }
+    if (HI) dibujarHilo();                         // D · el hilo, encima de las estrellas que une
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // el juego: un velo oscuro tapa los meses (para que el corazón no quede encima de ellos) y la estrella de la frase
     // se enciende encima del velo; al salir del juego, el velo y el corazón se desvanecen
     if (velo > 0.004) {
       ctx.fillStyle = `rgba(5,6,26,${velo})`; ctx.fillRect(0, 0, W, H);
-      if (seleccion && J && J.activo) estrella(seleccion, t, 1, 1);
+      if (seleccion && J && J.activo) { ctx.translate(par.x, par.y); estrella(seleccion, t, 1, 1); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
     }
     if (J && D.juego && D.juego.length && luzCorazon > 0.004) dibujarCorazon(t);
   }
@@ -279,6 +337,9 @@
     luzCorazon = ya ? (jugando ? 1 : 0) : hacia(luzCorazon, jugando ? 1 : 0, dt, jugando ? 300 : 450);
     const habla = relato.childElementCount > 0 && !relato.querySelector('.sale');
     luzNombres = ya ? (habla ? 0 : 1) : hacia(luzNombres, habla ? 0 : 1, dt, 350);
+    const quieto = ya || TN;                     // en el túnel y en las fotos de prueba, quieto
+    par.x = quieto ? 0 : hacia(par.x, -par.mx * PAR, dt, 380);
+    par.y = quieto ? 0 : hacia(par.y, -par.my * PAR, dt, 380);
     if (anim) {
       const k = Math.min((t - anim.t0) / anim.dur, 1), e = suave(k);
       vista.s = anim.de.s + (anim.a.s - anim.de.s) * e;
@@ -606,16 +667,19 @@
   }
   function botones() {
     const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = abierto(finalEl);
-    const e = { volver: enZoom, jugar: hayJuego && !enZoom && !jugando, final: vioFinal && !enZoom && !jugando,
+    // después del final, «Jugar otra vez» vive en «Más ✦» (así caben los botones en 412 px)
+    const e = { volver: enZoom, jugar: hayJuego && !enZoom && !jugando && !vioFinal, mas: !enZoom && !jugando,
+      final: vioFinal && !enZoom && !jugando,
       pista: jugando ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? 'Toca un mes' : 'Toca un mes para acercarte' };
     const aplicar = () => {
-      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar; alFinalBtn.hidden = !e.final; pista.textContent = e.pista;
+      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar; alFinalBtn.hidden = !e.final; masBtn.hidden = !e.mas; pista.textContent = e.pista;
       barra.classList.remove('cambia');
     };
     const firma = JSON.stringify(e) + jugarBtn.textContent, estaba = abierto(barra);
-    ver(barra, explorando && !enFinal);
+    ver(barra, explorando && !enFinal && !TR && !HI);     // en el recorrido, arriba van sus controles; en el hilo, nada
+    ver(tourEl, !!TR);
     // las cifras de abajo no aparecen ENCIMA de una ficha que se está yendo: esperan a que se vaya
-    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl));
+    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl) || HI || TR || abierto(relojEl));
     clearTimeout(tablero._tarde);
     if (conCifras() && !abierto(tablero) && ficha.classList.contains('sale') && !instante())
       tablero._tarde = setTimeout(() => ver(tablero, conCifras()), 420);
@@ -651,7 +715,7 @@
 
   function abrirFicha(d) {
     if (seleccion && seleccion !== d) { selVieja = seleccion; selViejaT = performance.now(); }
-    if (seleccion !== d) selT = performance.now();
+    if (seleccion !== d) { selT = performance.now(); tintineo(d.esp ? 7 : Math.round(Math.log2(1 + (d.n || 0)))); }
     seleccion = d;
     cambiarCaja(ficha, () => llenarFicha(d));
   }
@@ -680,6 +744,11 @@
       const rec = esp.find((e) => e.mensajes) ? ' · el récord' : '';
       cif.innerHTML = `<b>${fmt(d.n)}</b> mensajes${rec}<br>${partes.join(' · ')}`;
     }
+    const lu = $('#fichaLuna'), L = luna(d.f);
+    // en las estrellas de las páginas la ficha ya trae su guiño: sin la luna, para que quepa sin scroll en 412×740
+    lu.hidden = !!d.gu;
+    lu.innerHTML = `${L.svg}<span>${d.f > hasta && !d.antes ? 'Esa noche habrá esta luna' : 'Esa noche, los dos tenían esta luna'}` +
+      `<br><b>${L.nombre[0].toUpperCase()}${L.nombre.slice(1)}</b> · ${Math.round(L.luz * 100)} % iluminada</span>`;
     ver(ficha, true);
     // que la estrella no quede debajo de la ficha ni pegada al borde: el cielo se corre lo justo
     if (zoomG >= 0 && !d.antes) {
@@ -791,6 +860,7 @@
   }
 
   function jugar() {
+    ver(menuEl, false); cerrarReloj(); if (TR) salirRecorrido();
     alejar(false); cerrarFicha();
     J = { k: 0, puntos: [], aciertos: 0, activo: true, terminado: false };
     juegoEl._gen = (juegoEl._gen || 0) + 1; juegoEl.classList.remove('vacia', 'otra'); juegoEl.style.height = '';
@@ -823,6 +893,7 @@
       if (b.dataset.v === bien) b.classList.add('bien'); else if (b.dataset.v === v) b.classList.add('mal');
     }
     J.puntos.push({ bien: ok, t: performance.now() }); if (ok) J.aciertos++;
+    if (ok) { vib([25, 40, 25]); acorde(); } else grave();
     seleccion = porFecha.get(r.fecha) || null; selT = performance.now();
     resp.innerHTML = `${ok ? '¡Sí!' : 'No…'} Lo dijo ${quien(r.quien)}, el ${larga(r.fecha)}, por ${RED[r.red]}` +
       `${r.tipo === 'cuando' ? (r.antes ? ' (antes de ser pétalos)' : ' (ya éramos pétalos)') : ''}.` +
@@ -853,7 +924,190 @@
     irAlFinal();
   }
   jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); jugar(); });
+  $('#sonido').addEventListener('click', (e) => {       // O · el primer toque crea el audio (el navegador lo exige así)
+    e.stopPropagation();
+    try { Son.ctx = Son.ctx || new (window.AudioContext || window.webkitAudioContext)(); Son.ctx.resume(); } catch (er) { return; }
+    Son.on = !Son.on; e.currentTarget.setAttribute('aria-pressed', String(Son.on));
+    if (Son.on) acorde();
+  });
   juegoEl.addEventListener('click', (e) => e.stopPropagation());
+
+  // ---------- «Más ✦»: los rincones del cielo (el juego sigue siendo el único camino al final) ----------
+  const menuEl = $('#menu'), masBtn = $('#mas'), relojEl = $('#reloj'), tourEl = $('#recorrido');
+  let HI = null, TR = null;                          // D · el hilo que se está dibujando · E · el recorrido en curso
+  function abrirMenu() {
+    cerrarFicha(); cerrarReloj();
+    const ops = [
+      ['jugar', vioFinal ? 'Jugar otra vez' : '¿Quién lo dijo?', 'El juego de las frases, el que lleva al final'],
+      ['historia', 'Ver nuestra historia', 'De estrella especial en estrella especial'],
+      ['hilo', 'El hilo', 'Los días que no hemos dejado de hablar'],
+      ['reloj', 'Nuestro reloj', 'A qué hora hablamos'],
+    ].filter(([k]) => k !== 'hilo' || D.racha).filter(([k]) => k !== 'reloj' || D.reloj);
+    const cont = $('#menuOps'); cont.innerHTML = '';
+    for (const [k, t, s] of ops) {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k;
+      b.innerHTML = `<b>${t}</b><small>${s}</small>`;
+      b.addEventListener('click', (e) => { e.stopPropagation(); ver(menuEl, false); ({ jugar, historia: recorrido, hilo, reloj: abrirReloj })[k](); });
+      cont.appendChild(b);
+    }
+    ver(menuEl, true);
+  }
+  masBtn.addEventListener('click', (e) => { e.stopPropagation(); if (abierto(menuEl)) ver(menuEl, false); else abrirMenu(); });
+  $('#cerrarMenu').addEventListener('click', (e) => { e.stopPropagation(); ver(menuEl, false); });
+  menuEl.addEventListener('click', (e) => e.stopPropagation());
+
+  // ---------- D · el hilo: una línea de luz une, una por una, las estrellas desde el 17 de febrero ----------
+  function hilo() {
+    const r = D.racha; if (!r) return;
+    alejar(false); cerrarFicha();
+    const ds = dias.filter((d) => d.f >= r.desde && d.f <= r.hasta);
+    // de qué estrella sale el tramo de cada día: dentro del mes, de la ya encendida más cercana (queda una constelación por
+    // mes, no un garabato: en la espiral, dos días seguidos quedan en lados opuestos); el 1.º de cada mes, del último del
+    // anterior (el hilo que pasa de un mes al otro)
+    const de = ds.map((d, i) => {
+      if (!i) return -1;
+      if (d.g !== ds[i - 1].g) return i - 1;
+      let mejor = i - 1, md = Infinity;
+      for (let j = i - 1; j >= 0 && ds[j].g === d.g; j--) { const dd = Math.hypot(d.ux - ds[j].ux, d.uy - ds[j].uy); if (dd < md) { md = dd; mejor = j; } }
+      return mejor;
+    });
+    HI = { t0: performance.now(), dur: instante() ? 1 : 9000, ds, de, sale: 0, n: -1 };
+    botones();
+    relato.classList.add('arriba');                  // los meses del hilo están abajo: el texto va donde está 2025
+    decir([['chica', `Desde el ${larga(r.desde)}`], ['grande', 'No hemos dejado de hablar ni un solo día'], ['dice', '1 día seguido']], true)
+      .then(() => {
+        callar();
+        if (!HI) return;
+        HI.sale = performance.now();
+        setTimeout(() => { HI = null; relato.classList.remove('arriba'); botones(); }, instante() ? 0 : 900);
+      });
+    HI.cuenta = relato.querySelector('.dice');
+  }
+  function dibujarHilo() {
+    const ahora = performance.now(), k = sale(Math.min((ahora - HI.t0) / HI.dur, 1)), ds = HI.ds;
+    const fuera = HI.sale ? Math.min((ahora - HI.sale) / 800, 1) : 0, a = 1 - fuera;
+    if (!ds.length || a <= 0) return;
+    const m = k * (ds.length - 1), hastaK = Math.floor(m);
+    const P = (d) => { const [px, py] = pos(d); return [px * vista.s + vista.x, py * vista.s + vista.y]; };
+    ctx.beginPath();
+    for (let i = 1; i <= Math.min(hastaK + 1, ds.length - 1); i++) {
+      const [x0, y0] = P(ds[HI.de[i]]), [x1, y1] = P(ds[i]), e = i <= hastaK ? 1 : m - hastaK;   // el último, a medias
+      ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e);
+    }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(255,224,138,${0.16 * a})`; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = `rgba(255,236,170,${0.85 * a})`; ctx.lineWidth = 1.3; ctx.stroke();
+    const n = Math.min(hastaK + 1, ds.length);       // la cuenta sube con la línea (solo se toca la página si cambia)
+    if (n !== HI.n && HI.cuenta) { HI.n = n; HI.cuenta.textContent = `${fmt(n)} ${n === 1 ? 'día seguido' : 'días seguidos'}`; }
+  }
+
+  // ---------- E · «Ver nuestra historia»: la cámara va de estrella especial en estrella especial ----------
+  const PASO_MS = 8000;
+  function recorrido() {
+    cerrarFicha(); cerrarReloj();
+    const lista = [...grupos[0].dias, ...dias].filter((d) => d.esp && (d.antes || d.f <= hasta)).sort((a, b) => (a.f < b.f ? -1 : 1));
+    TR = { lista, k: -1, pausa: false, reloj: 0 };
+    $('#trPausa').textContent = '❚❚'; $('#trPausa').setAttribute('aria-label', 'Pausa');
+    botones(); paso(0);
+  }
+  function paso(k) {
+    if (!TR) return;
+    clearTimeout(TR.reloj); clearTimeout(TR.abre);
+    TR.k = Math.max(0, Math.min(k, TR.lista.length - 1));
+    const d = TR.lista[TR.k], mismo = zoomG === d.g;
+    $('#trNum').textContent = `${TR.k + 1} de ${TR.lista.length}`;
+    if (!mismo) { cerrarFicha(); zoomG = d.g; irA(objetivo(d.g), 1300); }
+    TR.abre = setTimeout(() => { if (TR) abrirFicha(d); }, mismo || instante() ? 0 : 1250);
+    seguir();
+  }
+  function seguir() {                                 // el siguiente, solo, si no está en pausa (el último se queda)
+    clearTimeout(TR.reloj);
+    if (!TR.pausa && TR.k < TR.lista.length - 1) TR.reloj = setTimeout(() => paso(TR.k + 1), PASO_MS);
+  }
+  function salirRecorrido() {
+    if (!TR) return;
+    clearTimeout(TR.reloj); clearTimeout(TR.abre); TR = null;
+    ver(tourEl, false); alejar(true); botones();
+  }
+  $('#trAtras').addEventListener('click', (e) => { e.stopPropagation(); paso(TR.k - 1); });
+  $('#trAdelante').addEventListener('click', (e) => { e.stopPropagation(); paso(TR.k + 1); });
+  $('#trPausa').addEventListener('click', (e) => {
+    e.stopPropagation(); TR.pausa = !TR.pausa;
+    e.currentTarget.textContent = TR.pausa ? '▶' : '❚❚'; e.currentTarget.setAttribute('aria-label', TR.pausa ? 'Seguir' : 'Pausa');
+    seguir();
+  });
+  $('#trSalir').addEventListener('click', (e) => { e.stopPropagation(); salirRecorrido(); });
+
+  // ---------- I · «Nuestro reloj»: una esfera de 24 horas; la manecilla se gira con el dedo ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  let RL = null;
+  const horaBonita = (h) => `${h % 12 || 12} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+  const angulo = (h) => (h / 24) * 2 * Math.PI - Math.PI / 2;   // medianoche arriba, mediodía abajo
+  function abrirReloj() {
+    const R0 = D.reloj; if (!R0) return;
+    cerrarFicha(); ver(menuEl, false);
+    const max = Math.max(...R0.horas), svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '-120 -120 240 240'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Mensajes por hora');
+    let html = '<circle r="40" fill="none" stroke="#ffffff22"/>';
+    R0.horas.forEach((c, h) => {
+      const a = angulo(h), l = 4 + 58 * Math.sqrt(c / max), r0 = 46;
+      html += `<line data-h="${h}" x1="${Math.cos(a) * r0}" y1="${Math.sin(a) * r0}" x2="${Math.cos(a) * (r0 + l)}" y2="${Math.sin(a) * (r0 + l)}"` +
+        ` stroke="${h === R0.nuestra ? '#ffe08a' : '#b9b3d6'}" stroke-opacity="${h === R0.nuestra ? 1 : 0.55}" stroke-width="7" stroke-linecap="round"/>`;
+    });
+    [[0, '12 a. m.'], [6, '6 a. m.'], [12, '12 p. m.'], [18, '6 p. m.']].forEach(([h, t]) => {
+      const a = angulo(h); html += `<text x="${Math.cos(a) * 116}" y="${Math.sin(a) * 112}">${t}</text>`;
+    });
+    html += '<g id="aguja"><line x1="0" y1="0" x2="0" y2="-100" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle cy="-100" r="5" fill="#fff"/><circle r="4" fill="#fff"/></g>';
+    svg.innerHTML = html;
+    const esf = $('#esfera'); esf.innerHTML = ''; esf.appendChild(svg);
+    RL = { h: -1, ang: 0, gira: null };
+    ponerHora(0, true);
+    ver(relojEl, true); botones();
+    // al abrir, la manecilla da la vuelta despacio hasta «nuestra hora» y se detiene sola
+    const meta = R0.nuestra, t0 = performance.now(), dur = instante() ? 1 : 2400;
+    const giro = (t) => {
+      if (!RL || RL.gira !== giro) return;
+      const e = suave(Math.min((t - t0) / dur, 1)); ponerAng(e * meta * 15, true);
+      if (e < 1) requestAnimationFrame(giro); else RL.gira = null;
+    };
+    RL.gira = giro; requestAnimationFrame(giro);
+    const deDedo = (ev) => {
+      const b = svg.getBoundingClientRect(), x = ev.clientX - b.left - b.width / 2, y = ev.clientY - b.top - b.height / 2;
+      RL.gira = null; ponerAng(((Math.atan2(y, x) + Math.PI / 2) * 180 / Math.PI + 360) % 360, false);
+    };
+    let dedo = false;
+    svg.addEventListener('pointerdown', (ev) => { dedo = true; deDedo(ev); try { svg.setPointerCapture(ev.pointerId); } catch (er) { /* sin captura */ } });
+    svg.addEventListener('pointermove', (ev) => { if (dedo) deDedo(ev); });
+    for (const t of ['pointerup', 'pointercancel']) svg.addEventListener(t, () => { dedo = false; });
+  }
+  function ponerAng(g, animando) {                  // g: grados desde la medianoche, 15 por hora
+    $('#aguja').setAttribute('transform', `rotate(${g})`);
+    const h = Math.round(g / 15) % 24;
+    if (h !== RL.h) ponerHora(h, animando);
+  }
+  function ponerHora(h, animando) {
+    const R0 = D.reloj, c = R0.horas[h], tot = R0.horas.reduce((a, b) => a + b, 0);
+    RL.h = h;
+    $('#esfera').querySelectorAll('line[data-h]').forEach((l) => l.setAttribute('stroke-width', Number(l.dataset.h) === h ? 10 : 7));
+    $('#rHora').innerHTML = `${horaBonita(h)}${h === R0.nuestra ? '<span>Nuestra hora</span>' : ''}`;
+    $('#rCifra').innerHTML = c ? `<b>${fmt(c)}</b> mensajes a esta hora · ${(100 * c / tot).toLocaleString('es-CO', { maximumFractionDigits: 1 })} % de todos`
+      : 'A esta hora no hay ni un mensaje';
+    const fr = $('#rFrase');
+    if (animando && h !== R0.nuestra) { fr.hidden = true; return; }   // mientras gira sola, la frase espera a que pare
+    const ls = (D.tunel && D.tunel.legibles || []).filter((x) => x.hm && Number(x.hm.slice(0, 2)) === h);
+    if (!ls.length) { fr.hidden = true; return; }
+    const x = ls[Math.floor(Math.random() * ls.length)], d = dias[x.dia];
+    fr.innerHTML = `«${esc(x.t)}»<small>${quien(x.q)} · ${d ? larga(d.f) : ''} · ${x.hm} · ${RED[x.r]}</small>`;
+    fr.hidden = false;
+  }
+  function cerrarReloj() {
+    if (!abierto(relojEl)) return;
+    if (RL) RL.gira = null;
+    RL = null; ver(relojEl, false); botones();
+  }
+  $('#cerrarReloj').addEventListener('click', (e) => { e.stopPropagation(); cerrarReloj(); });
+  relojEl.addEventListener('click', (e) => e.stopPropagation());
 
   // ---------- el final: «el mismo cielo», las cifras, su mensaje y C · «Nuestras páginas» ----------
   function armarFinal() {
@@ -997,8 +1251,10 @@
   finalEl.addEventListener('click', (e) => e.stopPropagation());
 
   lienzo.addEventListener('click', (ev) => {
-    if (!explorando || (J && J.activo)) return;
-    const r = lienzo.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    if (!explorando || (J && J.activo) || HI) return;
+    if (abierto(menuEl)) { ver(menuEl, false); return; }       // tocar el cielo cierra el menú o el reloj
+    if (abierto(relojEl)) { cerrarReloj(); return; }
+    const r = lienzo.getBoundingClientRect(), x = ev.clientX - r.left - par.x, y = ev.clientY - r.top - par.y;
     const mx = (x - vista.x) / vista.s, my = (y - vista.y) / vista.s;
     if (zoomG < 0) {
       let mejor = -1, md = Infinity;
@@ -1023,7 +1279,8 @@
     medir(); requestAnimationFrame(bucle);
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
-      corazon: () => luzCorazon + velo };     // el arnés mira que el corazón y su velo se vayan al salir del juego
+      corazon: () => luzCorazon + velo, par: () => ({ x: par.x, y: par.y }), sonido: () => Son.on,
+      hilo: () => HI && { n: HI.n, de: HI.ds.length }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
@@ -1031,6 +1288,8 @@
       const m = q.get('mes'), gi = grupos.findIndex((g) => g.clave === m);
       if (gi >= 0) { acercar(gi); vista.s = objetivo(gi).s; Object.assign(vista, objetivo(gi)); anim = null; }
       if (q.get('dia') && porFecha.get(q.get('dia'))) abrirFicha(porFecha.get(q.get('dia')));
+      const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu }[q.get('rincon')];   // ?rincon=…: para la foto
+      if (rin) rin();
       if (q.has('juego')) {         // ?juego=N: N rondas respondidas (la primera opción) para la foto
         jugar();
         for (let k = 0; k < Number(q.get('juego')); k++) { opciones.firstChild.click(); if (k + 1 < Number(q.get('juego'))) sig.click(); }
@@ -1056,6 +1315,7 @@
       const e = estadisticas;
       await decir([['chica', `Túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95})`]], true);
     }
+    vib(60);                                                         // N · la cuenta llegó a 1: el primer mensaje
     await decir(T().primera, true);
     foco.vuela = performance.now(); callar();
     await espera(reducido ? 0 : 1700);                               // lo que tarda en volar a su sitio
@@ -1063,6 +1323,7 @@
     foco = cero ? { d: cero } : null;
     const tc = performance.now();
     grupos[0].dias.forEach((d) => { d.tv = d === cero ? tc : tc + 1600; });   // la otra de «antes», cuando la cero ya llegó
+    vib([40, 70, 40]);                                               // N · la primera vez que él la vio
     await decir(T().cero, true);
     if (foco) foco.vuela = performance.now();
     callar();
