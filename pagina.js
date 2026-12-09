@@ -989,14 +989,19 @@
     if (!ds.length || a <= 0) return;
     const m = k * (ds.length - 1), hastaK = Math.floor(m);
     const P = (d) => { const [px, py] = pos(d); return [px * vista.s + vista.x, py * vista.s + vista.y]; };
-    ctx.beginPath();
+    // el tramo que salta del último mes de una fila al primero de la siguiente cruzaba el cielo en diagonal: va aparte,
+    // punteado y tenue (él, 9-dic, chat 19)
+    const linea = new Path2D(), salto = new Path2D();
     for (let i = 1; i <= Math.min(hastaK + 1, ds.length - 1); i++) {
       const [x0, y0] = P(ds[HI.de[i]]), [x1, y1] = P(ds[i]), e = i <= hastaK ? 1 : m - hastaK;   // el último, a medias
-      ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e);
+      const camino = ds[i].g !== ds[i - 1].g && x1 < x0 - 20 ? salto : linea;
+      camino.moveTo(x0, y0); camino.lineTo(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e);
     }
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = `rgba(255,224,138,${0.16 * a})`; ctx.lineWidth = 6; ctx.stroke();
-    ctx.strokeStyle = `rgba(255,236,170,${0.85 * a})`; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.strokeStyle = `rgba(255,224,138,${0.16 * a})`; ctx.lineWidth = 6; ctx.stroke(linea);
+    ctx.strokeStyle = `rgba(255,236,170,${0.85 * a})`; ctx.lineWidth = 1.3; ctx.stroke(linea);
+    ctx.setLineDash([2, 7]); ctx.strokeStyle = `rgba(255,236,170,${0.3 * a})`; ctx.lineWidth = 1.2; ctx.stroke(salto);
+    ctx.setLineDash([]);
     const n = Math.min(hastaK + 1, ds.length);       // la cuenta sube con la línea (solo se toca la página si cambia)
     if (n !== HI.n && HI.cuenta) { HI.n = n; HI.cuenta.textContent = `${fmt(n)} ${n === 1 ? 'día seguido' : 'días seguidos'}`; }
   }
@@ -1055,7 +1060,7 @@
         ` stroke="${h === R0.nuestra ? '#ffe08a' : '#b9b3d6'}" stroke-opacity="${h === R0.nuestra ? 1 : 0.55}" stroke-width="7" stroke-linecap="round"/>`;
     });
     [[0, '12 a. m.'], [6, '6 a. m.'], [12, '12 p. m.'], [18, '6 p. m.']].forEach(([h, t]) => {
-      const a = angulo(h); html += `<text x="${Math.cos(a) * 116}" y="${Math.sin(a) * 112}">${t}</text>`;
+      const a = angulo(h); html += `<text x="${Math.cos(a) * 132}" y="${Math.sin(a) * 117}">${t}</text>`;   // más afuera: la letra es más grande
     });
     html += '<g id="aguja"><line x1="0" y1="0" x2="0" y2="-100" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' +
       '<circle cy="-100" r="5" fill="#fff"/><circle r="4" fill="#fff"/></g>';
