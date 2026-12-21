@@ -14,6 +14,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--noche); color: var(--tinta); font-family: var(--sans); }
 body { overflow: hidden; -webkit-tap-highlight-color: transparent; }
+/* En su A05s (21-dic), tocar la pila para apurarla abrió «Tocar para buscar» de Chrome sobre una palabra y tapó «Seguir»:
+   el texto de la página no se selecciona (salvo el campo de la clave), y así Chrome no lo busca. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input { -webkit-user-select: text; user-select: text; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
 
