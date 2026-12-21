@@ -304,12 +304,47 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .f-nav button:active { background: #ffe08a22; }
 #fNum { color: var(--suave); font-size: 13px; letter-spacing: .5px; }
 
+/* después de la carta (él, 21-dic): los nombres y los «te amo» caen y se apilan; el de arriba claro, los de abajo se apagan */
+.f-pila {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: min(520px, 100%); margin: 0 auto; box-sizing: border-box; text-align: center;
+  padding: max(22px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+  animation: funde .6s ease both; transition: opacity .45s ease;
+}
+.f-pila.sale { opacity: 0; }
+.p-arriba { margin: 0; min-height: 1.2em; color: var(--suave); font-size: 13px; transition: opacity .8s var(--curva); }
+.p-titulo { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 7vw, 32px); color: var(--oro); text-shadow: 0 0 22px #ffe08a55; }
+.p-globos { flex: none; width: 100%; display: flex; flex-direction: column; transition: opacity .7s ease, max-height .9s var(--curva); max-height: 60vh; overflow: hidden; }
+.p-globos.va { opacity: 0; max-height: 0; }
+.p-globos .f-globo { font-size: 15px; max-width: 88%; }
+.p-globos .p-nota { margin: 14px 0 0; color: var(--suave); font-size: 13px; font-style: italic; }
+.p-monton { position: relative; flex: 1 1 0; min-height: 0; width: 100%; }
+.papel {
+  --c: 255, 255, 255;
+  position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: max-content; max-width: 86%;
+  padding: 10px 16px 8px; border-radius: 6px; background: #fdf6ec; color: #1a1430; box-shadow: 0 6px 22px #0008;
+  font-family: var(--serif); font-size: var(--fs, 28px); line-height: 1.2; overflow-wrap: anywhere;
+  transition: background-color .9s ease, color .9s ease, box-shadow .9s ease;
+}
+.papel small { display: block; margin-top: 4px; font-family: var(--sans); font-size: 11px; color: rgb(var(--c)); filter: brightness(.62); }
+.papel.amo { background: #fff1c2; border-bottom: 3px solid #e6b94a; }
+.papel.viejo { background: #b9b1a6; color: #3c3650; box-shadow: 0 3px 10px #0006; }
+.papel.amo.viejo { background: #c9b67e; }
+.papel.muy { background: #6e6862; color: #2a2638; }
+.papel.amo.muy { background: #7d704c; }
+.papel.idioma { --fs: 15px; padding: 5px 9px 4px; background: #ffe9a6; border-bottom: 0; }
+.p-cierre { margin: 0; min-height: 1.3em; font-family: var(--serif); font-size: 18px; color: var(--oro); opacity: 0; transition: opacity 1.2s var(--curva); }
+.p-cierre.ve { opacity: 1; }
+.f-pila .siguiente { flex: none; width: min(460px, 100%); margin-top: 4px; }
+.final.en-pila { overflow: hidden; }
+.f-nav button.largo { width: auto; padding: 0 16px; font-size: 17px; }
+
 .sin-anim *, .sin-anim *::before, .sin-anim *::after { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .relato .linea, .final .linea { transition: none; } .ficha { animation: none; }
   .cielo, .tablero, .saltar, .barra, .final, .final-in, .f-carta, .ficha.otra > *, #respuesta, #siguiente, .opciones { animation: none; }
   .guino *, .guino *::before, .guino *::after { animation: none !important; }
-  .f-globo { animation: none; } .f-hoja { transition: none; }
+  .f-globo { animation: none; } .f-hoja { transition: none; } .f-pila { animation: none; }
 }
 .final.en-carta { overflow: hidden; }
 

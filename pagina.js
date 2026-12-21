@@ -1190,16 +1190,17 @@
   // una de las tres partes; la que estaba se desvanece y entra la otra, y sus líneas aparecen una tras otra.
   // luego(): lo que hay que hacer ya con la parte a la vista (la carta mide su sitio para la letra)
   function mostrarParte(id, luego) {
-    const partes = ['fInicio', 'fCarta', 'fFin'].map((x) => $('#' + x)), nueva = $('#' + id);
+    const partes = ['fInicio', 'fCarta', 'fPila', 'fFin'].map((x) => $('#' + x)), nueva = $('#' + id);
     const vieja = partes.find((x) => x !== nueva && abierto(x));
     relojes.forEach(clearTimeout); relojes = [];
     const entrar = () => {
       partes.forEach((x) => { if (x !== nueva) { x.hidden = true; x.classList.remove('sale'); } });
       nueva.classList.remove('sale'); nueva.hidden = false;
       finalEl.classList.toggle('en-carta', id === 'fCarta');
+      finalEl.classList.toggle('en-pila', id === 'fPila');
       finalEl.scrollTop = 0;
       if (luego) luego();
-      if (id === 'fCarta') return;
+      if (id === 'fCarta' || id === 'fPila') return;
       const ls = [...nueva.querySelectorAll('.linea')].filter((x) => !x.hidden);
       ls.forEach((x) => x.classList.remove('ve'));
       ls.forEach((x, k) => relojes.push(setTimeout(() => x.classList.add('ve'), sinAnim() ? 0 : 250 + k * (id === 'fFin' ? 300 : 600))));
@@ -1236,7 +1237,7 @@
   // pasar de hoja: la hoja y sus mensajes se desvanecen y entra la otra (nada cambia de golpe)
   let pasando = 0;
   function verHoja(k) {
-    if (!carta.length || k >= carta.length) { mostrarParte('fFin'); return; }
+    if (!carta.length || k >= carta.length) { escena(0); return; }     // después de la carta: los nombres y los «te amo»
     if (k < 0) { mostrarParte('fInicio'); return; }
     const gen = ++pasando, pintar = () => { if (gen === pasando) pintarHoja(k); };
     if (!abierto(fCarta)) { mostrarParte('fCarta', pintar); return; }
@@ -1268,7 +1269,8 @@
     $('#fFirma').hidden = !(ultima && $('#fFirma').textContent);
     $('#fPosdata').hidden = !(ultima && $('#fPosdata').childElementCount);
     $('#fNum').textContent = `${k + 1} / ${carta.length}`;
-    $('#fAdelante').setAttribute('aria-label', ultima ? 'Nuestras páginas' : 'Siguiente');
+    $('#fAdelante').setAttribute('aria-label', ultima ? 'Seguir' : 'Siguiente');
+    $('#fAdelante').textContent = ultima ? 'Seguir ›' : '›'; $('#fAdelante').classList.toggle('largo', ultima);
     fArriba.replaceChildren(); fAbajo.replaceChildren();
     ajustarLetra();
     void fHoja.offsetWidth; fHoja.classList.remove('cambia');
@@ -1280,6 +1282,109 @@
       if (sinAnim()) poner(); else relojes.push(setTimeout(poner, 700 + i * 1600));
     });
   }
+
+  // ---------- después de la carta (él, 21-dic): «cómo te he llamado» y «cómo te he dicho que te amo» ----------
+  // Arranca con uno o dos globos de chat reales; luego cada nombre (o cada «te amo») cae y se apila encima del anterior, en
+  // el orden en que él los fue diciendo, cada vez más rápido; los de abajo se van apagando. Tocar la pantalla apura.
+  // En el «te amo» de los idiomas (2-dic) caen de golpe todos los idiomas de ese mensaje, chiquitos.
+  let PL = null;                                         // la escena que corre (el arnés la mira)
+  const corta = (s) => { const f = fechaDe(s); return `${f.d} ${MES3[f.m - 1]} ${f.a}`; };
+  const deGolpe = () => q.has('saltar') || document.body.classList.contains('sin-anim');   // solo las fotos: todo ya puesto
+  const pilaEl = $('#fPila'), monton = $('#pMonton'), pGlobos = $('#pGlobos'), pCierre = $('#pCierre'), pSeguir = $('#pSeguir');
+
+  function escena(k) {
+    const t = D.textos || {}, E = k === 0 ? t.llamado : t.teamo;
+    if (!E || !(E.lista || []).length) { if (k === 0) escena(1); else { PL = null; mostrarParte('fFin'); } return; }
+    if (!abierto(pilaEl)) { mostrarParte('fPila', () => armarEscena(k, E)); return; }
+    relojes.forEach(clearTimeout); relojes = [];
+    if (sinAnim()) { armarEscena(k, E); return; }
+    pilaEl.classList.add('sale');                        // la pila de antes se desvanece y entra la otra escena
+    relojes.push(setTimeout(() => armarEscena(k, E), 460));
+  }
+
+  function armarEscena(k, E) {
+    relojes.forEach(clearTimeout); relojes = [];
+    const S = PL = { k, puestos: 0, total: E.lista.length, listo: false, rapido: 1, z: 0, orden: [] };
+    const golpe = deGolpe(), amo = k === 1;
+    pilaEl.classList.remove('sale');
+    monton.replaceChildren(); pGlobos.replaceChildren(); pGlobos.classList.remove('va');
+    pCierre.textContent = E.cierre || ''; pCierre.classList.remove('ve'); pSeguir.hidden = true;
+    $('#pTitulo').textContent = E.titulo || '';
+    const arriba = $('#pArriba');
+    arriba.textContent = amo ? E.globo_txt || '' : E.arriba || ''; arriba.style.opacity = '';
+    const luego = (fn, ms) => { if (golpe) fn(); else relojes.push(setTimeout(() => { if (PL === S) fn(); }, ms)); };
+    const globo = (g) => ponerGlobo(pGlobos, globoFondo({ quien: g.quien, red: g.red, texto: [g.texto], fecha: g.fecha }));
+
+    // 1 · el arranque: sus palabras de ese día (y en «te amo», después, el primero de verdad)
+    let t = 500;
+    luego(() => globo(E.globo), t);
+    if (!amo && E.respuesta) luego(() => globo(E.respuesta), t += 1800);
+    if (amo && E.primero) {
+      luego(() => { const p = document.createElement('p'); p.className = 'p-nota'; p.textContent = E.primero_txt || ''; pGlobos.appendChild(p); }, t += 2800);
+      luego(() => globo(E.primero), t += 900);
+    }
+    // 2 · los globos se recogen y empiezan a caer los papelitos
+    luego(() => { pGlobos.classList.add('va'); arriba.style.opacity = '0'; }, t += 3400);
+
+    const colocar = (el, f) => {
+      el.style.zIndex = ++S.z;
+      monton.appendChild(el);
+      const W = monton.clientWidth, H = monton.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
+      const x = (Math.random() * 2 - 1) * Math.max(0, (W - w) / 2) * 0.7 * f;
+      const y = (Math.random() * 2 - 1) * Math.max(0, (H - h) / 2) * 0.7 * f;
+      const r = (Math.random() * 2 - 1) * 7, fin = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) rotate(${r}deg)`;
+      el.style.transform = fin;
+      if (!sinAnim() && el.animate) {
+        el.animate([{ opacity: 0, transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y - H * 0.55 - 90}px)) rotate(${r * 3}deg) scale(1.12)` },
+          { opacity: 1, transform: fin }], { duration: 850 / Math.min(S.rapido, 2), easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' });
+      }
+    };
+    const envejecer = (grupo) => {                       // el de abajo se apaga un poco; seis más abajo, del todo
+      S.orden.push(grupo); const n = S.orden.length;
+      if (n >= 2) S.orden[n - 2].forEach((el) => el.classList.add('viejo'));
+      if (n >= 7) S.orden[n - 7].forEach((el) => el.classList.add('muy'));
+    };
+    const papel = (it) => {
+      const el = document.createElement('div'), n = it.t.length;
+      el.className = 'papel' + (amo ? ' amo' : '');
+      el.style.setProperty('--c', COLOR[it.red].join(', '));
+      el.style.setProperty('--fs', Math.round((n > 60 ? 17 : n > 34 ? 20 : n > 18 ? 24 : 30) * (innerWidth < 380 ? 0.9 : 1)) + 'px');
+      el.innerHTML = `${esc(it.t)}<small>${corta(it.fecha)} · ${RED[it.red]}</small>`;
+      colocar(el, 1); envejecer([el]);
+    };
+    const lluvia = (it) => {                             // los idiomas: todos a la vez, chiquitos y repartidos
+      const grupo = it.idiomas.map((txt, j) => {
+        const el = document.createElement('div');
+        el.className = 'papel amo idioma'; el.textContent = txt;
+        if (golpe) colocar(el, 1.35); else relojes.push(setTimeout(() => { if (PL === S) colocar(el, 1.35); }, j * 45 / S.rapido));
+        return el;
+      });
+      envejecer(grupo);
+      luego(() => papel({ t: `te amo en ${it.idiomas.length} idiomas`, fecha: it.fecha, red: it.red }), it.idiomas.length * 45 / S.rapido + 500);
+    };
+    let i = 0;
+    const terminar = () => {
+      S.listo = true; pCierre.classList.add('ve');
+      luego(() => { pSeguir.hidden = false; }, 1300);
+    };
+    const siguiente = () => {
+      if (PL !== S) return;
+      if (i >= E.lista.length) { terminar(); return; }
+      const it = E.lista[i++]; S.puestos = i;
+      if (it.idiomas) lluvia(it); else papel(it);
+      if (golpe) { siguiente(); return; }
+      const ms = (Math.max(170, 950 * Math.pow(0.94, i)) + (it.idiomas ? it.idiomas.length * 45 + 1400 : 0)) / S.rapido;
+      relojes.push(setTimeout(siguiente, ms));
+    };
+    luego(siguiente, t + 900);
+  }
+  pilaEl.addEventListener('click', (e) => {              // tocar apura (no salta: se ve igual, pero más rápido)
+    if (PL && !PL.listo && e.target !== pSeguir) PL.rapido = 4;
+  });
+  pSeguir.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (PL && PL.k === 0) escena(1); else { PL = null; mostrarParte('fFin'); }
+  });
 
   $('#fLeer').addEventListener('click', (e) => { e.stopPropagation(); verHoja(0); });
   $('#fAtras').addEventListener('click', (e) => { e.stopPropagation(); verHoja(hoja - 1); });
@@ -1331,7 +1436,7 @@
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
       corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), sonido: () => Son.on,
-      hilo: () => HI && { n: HI.n, de: HI.ds.length }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
+      hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, puestos: PL.puestos, total: PL.total, listo: PL.listo }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
@@ -1352,6 +1457,7 @@
         document.body.classList.add('sin-anim'); finalEl.querySelectorAll('.linea').forEach((x) => x.classList.add('ve'));
         if (q.get('final')) { mostrarParte('fFin'); finalEl.querySelectorAll('.linea').forEach((x) => x.classList.add('ve')); }  // ?final=abajo: las tarjetas
         if (q.get('carta')) verHoja(Number(q.get('carta')) - 1);       // ?carta=N: la hoja N de su carta, con todos sus globos
+        if (q.get('pila')) escena(Number(q.get('pila')) - 1);          // ?pila=1|2: la escena de los nombres o la de los «te amo», ya entera
       }
       return;
     }
