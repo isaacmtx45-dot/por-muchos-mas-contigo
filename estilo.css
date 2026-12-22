@@ -322,6 +322,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .p-globos.va { opacity: 0; max-height: 0; }
 .p-globos .f-globo { font-size: 15px; max-width: 88%; }
 .p-globos .p-nota { margin: 14px 0 0; color: var(--suave); font-size: 13px; font-style: italic; }
+.p-globos .p-toca { margin: 22px 0 0; text-align: center; color: var(--suave); font-size: 13px; opacity: 0; transition: opacity .8s ease; }
+.p-globos .p-toca.ve { opacity: 1; }
 .p-monton { position: relative; flex: 1 1 0; min-height: 0; width: 100%; }
 .papel {
   --c: 255, 255, 255;
@@ -368,6 +370,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .menu-ops button:hover { background: #ffffff18; border-color: #ffe08a66; }
 .menu-ops b { display: block; font-family: var(--serif); font-weight: 400; font-size: 18px; }
 .menu-ops small { display: block; margin-top: 2px; color: var(--suave); font-size: 13px; }
+/* el juego cerrado: la nota de qué falta y la marca de lo ya visto (él, 22-dic) */
+.menu-nota { margin: 0; color: var(--oro); font-size: 14px; text-align: center; }
+.menu-ops b i { font-style: normal; color: var(--oro); font-family: system-ui, sans-serif; font-size: 15px; }
+.menu-ops button.hecho { border-color: #ffe08a44; }
+.barra button.cerrado { color: var(--suave); }
 .recorrido { gap: 8px; }
 .recorrido button { padding: 0 14px; min-width: 44px; }
 .recorrido .pista { min-width: 64px; text-align: center; }

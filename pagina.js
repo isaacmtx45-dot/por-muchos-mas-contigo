@@ -682,6 +682,18 @@
 
   // ---------- explorar: tocar un mes, tocar una estrella ----------
   let explorando = false, vioFinal = false;
+  // el juego se abre solo después de los tres rincones (él, 22-dic, chat 22): «primero se tenga que hacer primero el de ver nuestra
+  // historia, el hilo y nuestro reloj para luego si jugar». Basta con abrirlos; se recuerda en este teléfono (localStorage)
+  const LLAVE_HECHO = 'pmmc-hecho';
+  const hecho = new Set((() => { try { return JSON.parse(localStorage.getItem(LLAVE_HECHO) || '[]'); } catch (er) { return []; } })());
+  const RINCONES = [['historia', 'Ver nuestra historia', 'De estrella especial en estrella especial'],
+    ['hilo', 'El hilo', 'Los días que no hemos dejado de hablar'], ['reloj', 'Nuestro reloj', 'A qué hora hablamos']];
+  const rincones = () => (D ? RINCONES.filter(([k]) => (k !== 'hilo' || D.racha) && (k !== 'reloj' || D.reloj)) : []);
+  const faltan = () => rincones().filter(([k]) => !hecho.has(k));
+  function hacer(k) {
+    if (hecho.has(k)) return;
+    hecho.add(k); try { localStorage.setItem(LLAVE_HECHO, JSON.stringify([...hecho])); } catch (er) { /* sin almacenamiento: vale por esta visita */ }
+  }
   const alFinalBtn = $('#alFinal'), finalEl = $('#final');
 
   // qué botones se ven arriba, según dónde esté: un solo sitio para decidirlo. Si la barra ya se ve y cambia, se desvanece,
@@ -694,15 +706,18 @@
   }
   function botones() {
     const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = abierto(finalEl);
-    // después del final, «Jugar otra vez» vive en «Más ✦» (así caben los botones en 412 px)
-    const e = { volver: enZoom, jugar: hayJuego && !enZoom && !jugando && !vioFinal, mas: !enZoom && !jugando,
-      final: vioFinal && !enZoom && !jugando,
-      pista: jugando ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? 'Toca un mes' : 'Toca un mes para acercarte' };
+    // el juego vive SOLO en «Jugar» (no en «Más ✦»), cerrado con 🔒 hasta abrir los tres rincones. Después del final la
+    // pista se calla en pantallas angostas: así caben Jugar + Más + Final + ♪ en 412 px
+    const cerrado = faltan().length > 0, angosta = innerWidth < 520;
+    const e = { volver: enZoom, jugar: hayJuego && !enZoom && !jugando, mas: !enZoom && !jugando,
+      final: vioFinal && !enZoom && !jugando, textoJugar: cerrado ? 'Jugar 🔒' : 'Jugar ✦',
+      pista: jugando ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? (angosta ? '' : 'Toca un mes') : 'Toca un mes para acercarte' };
     const aplicar = () => {
-      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar; alFinalBtn.hidden = !e.final; masBtn.hidden = !e.mas; pista.textContent = e.pista;
+      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar; jugarBtn.textContent = e.textoJugar; jugarBtn.classList.toggle('cerrado', e.textoJugar !== 'Jugar ✦');
+      pista.hidden = !e.pista; alFinalBtn.hidden = !e.final; masBtn.hidden = !e.mas; pista.textContent = e.pista;
       barra.classList.remove('cambia');
     };
-    const firma = JSON.stringify(e) + jugarBtn.textContent, estaba = abierto(barra);
+    const firma = JSON.stringify(e), estaba = abierto(barra);
     ver(barra, explorando && !enFinal && !TR && !HI);     // en el recorrido, arriba van sus controles; en el hilo, nada
     ver(tourEl, !!TR);
     // las cifras de abajo no aparecen ENCIMA de una ficha que se está yendo: esperan a que se vaya
@@ -966,10 +981,10 @@
   });
 
   function salirDelJuego() {           // el juego termina en el final
-    J.activo = false; ver(juegoEl, false); jugarBtn.textContent = 'Jugar otra vez';
+    J.activo = false; ver(juegoEl, false);
     irAlFinal();
   }
-  jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); jugar(); });
+  jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); if (faltan().length) abrirMenu(); else jugar(); });
   $('#sonido').addEventListener('click', (e) => {       // O · el primer toque crea el audio (el navegador lo exige así)
     e.stopPropagation();
     try { Son.ctx = Son.ctx || new (window.AudioContext || window.webkitAudioContext)(); Son.ctx.resume(); } catch (er) { return; }
@@ -978,22 +993,23 @@
   });
   juegoEl.addEventListener('click', (e) => e.stopPropagation());
 
-  // ---------- «Más ✦»: los rincones del cielo (el juego sigue siendo el único camino al final) ----------
+  // ---------- «Más ✦»: los rincones del cielo (el juego, en «Jugar», sigue siendo el único camino al final) ----------
   const menuEl = $('#menu'), masBtn = $('#mas'), relojEl = $('#reloj'), tourEl = $('#recorrido');
   let HI = null, TR = null;                          // D · el hilo que se está dibujando · E · el recorrido en curso
   function abrirMenu() {
     cerrarFicha(); cerrarReloj();
-    const ops = [
-      ['jugar', vioFinal ? 'Jugar otra vez' : '¿Quién lo dijo?', 'El juego de las frases, el que lleva al final'],
-      ['historia', 'Ver nuestra historia', 'De estrella especial en estrella especial'],
-      ['hilo', 'El hilo', 'Los días que no hemos dejado de hablar'],
-      ['reloj', 'Nuestro reloj', 'A qué hora hablamos'],
-    ].filter(([k]) => k !== 'hilo' || D.racha).filter(([k]) => k !== 'reloj' || D.reloj);
-    const cont = $('#menuOps'); cont.innerHTML = '';
+    const ops = rincones(), cont = $('#menuOps'), n = faltan().length; cont.innerHTML = '';
+    if (n && D.juego && D.juego.length) {            // mientras el juego esté cerrado, dice qué falta
+      const nota = document.createElement('p'); nota.className = 'menu-nota';
+      nota.textContent = n === ops.length ? 'Para jugar «¿Quién lo dijo?», primero mira estas tres'
+        : `Para jugar «¿Quién lo dijo?», ${n === 1 ? 'te falta una' : `te faltan ${n}`}`;
+      cont.appendChild(nota);
+    }
     for (const [k, t, s] of ops) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k;
-      b.innerHTML = `<b>${t}</b><small>${s}</small>`;
-      b.addEventListener('click', (e) => { e.stopPropagation(); ver(menuEl, false); ({ jugar, historia: recorrido, hilo, reloj: abrirReloj })[k](); });
+      if (hecho.has(k)) b.classList.add('hecho');
+      b.innerHTML = `<b>${t}${hecho.has(k) ? ' <i>✓</i>' : ''}</b><small>${s}</small>`;
+      b.addEventListener('click', (e) => { e.stopPropagation(); ver(menuEl, false); ({ historia: recorrido, hilo, reloj: abrirReloj })[k](); });
       cont.appendChild(b);
     }
     ver(menuEl, true);
@@ -1005,6 +1021,7 @@
   // ---------- D · el hilo: una línea de luz une, una por una, las estrellas desde el 17 de febrero ----------
   function hilo() {
     const r = D.racha; if (!r) return;
+    hacer('hilo');
     alejar(false); cerrarFicha();
     const ds = dias.filter((d) => d.f >= r.desde && d.f <= r.hasta);
     // de qué estrella sale el tramo de cada día: dentro del mes, de la ya encendida más cercana (queda una constelación por
@@ -1055,7 +1072,7 @@
   // ---------- E · «Ver nuestra historia»: la cámara va de estrella especial en estrella especial ----------
   const PASO_MS = 8000;
   function recorrido() {
-    cerrarFicha(); cerrarReloj();
+    hacer('historia'); cerrarFicha(); cerrarReloj();
     const lista = [...grupos[0].dias, ...dias].filter((d) => d.esp && (d.antes || d.f <= hasta)).sort((a, b) => (a.f < b.f ? -1 : 1));
     TR = { lista, k: -1, pausa: false, reloj: 0 };
     $('#trPausa').textContent = '❚❚'; $('#trPausa').setAttribute('aria-label', 'Pausa');
@@ -1096,6 +1113,7 @@
   const angulo = (h) => (h / 24) * 2 * Math.PI - Math.PI / 2;   // medianoche arriba, mediodía abajo
   function abrirReloj() {
     const R0 = D.reloj; if (!R0) return;
+    hacer('reloj');
     cerrarFicha(); ver(menuEl, false);
     const max = Math.max(...R0.horas), svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', '-120 -120 240 240'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Mensajes por hora');
@@ -1323,8 +1341,20 @@
       luego(() => { const p = document.createElement('p'); p.className = 'p-nota'; p.textContent = E.primero_txt || ''; pGlobos.appendChild(p); }, t += 2800);
       luego(() => globo(E.primero), t += 900);
     }
-    // 2 · los globos se recogen y empiezan a caer los papelitos
-    luego(() => { pGlobos.classList.add('va'); arriba.style.opacity = '0'; }, t += 3400);
+    // 2 · la conversación se queda quieta hasta que ella toque (él, 22-dic, chat 22: «que se quede quieto hasta que no se le dé a
+    // la pantalla para continuar, lo mismo como cuando al principio»); al tocar, los globos se recogen y caen los papelitos
+    S.espera = true;
+    const arrancar = () => {
+      S.espera = false; S.tocable = false;
+      pGlobos.classList.add('va'); arriba.style.opacity = '0';
+      luego(siguiente, 900);
+    };
+    if (golpe) S.espera = false;
+    else luego(() => {
+      const p = document.createElement('p'); p.className = 'p-toca'; p.textContent = 'Toca para seguir';
+      pGlobos.appendChild(p); requestAnimationFrame(() => p.classList.add('ve'));
+      S.tocable = true; S.arrancar = arrancar;
+    }, t += 1600);
 
     const colocar = (el, f) => {
       el.style.zIndex = ++S.z;
@@ -1376,10 +1406,12 @@
       const ms = (Math.max(170, 950 * Math.pow(0.94, i)) + (it.idiomas ? it.idiomas.length * 45 + 1400 : 0)) / S.rapido;
       relojes.push(setTimeout(siguiente, ms));
     };
-    luego(siguiente, t + 900);
+    if (golpe) { pGlobos.classList.add('va'); arriba.style.opacity = '0'; siguiente(); }
   }
-  pilaEl.addEventListener('click', (e) => {              // tocar apura (no salta: se ve igual, pero más rápido)
-    if (PL && !PL.listo && e.target !== pSeguir) PL.rapido = 4;
+  pilaEl.addEventListener('click', (e) => {              // tocar: primero sigue (si la conversación espera), luego apura
+    if (!PL || e.target === pSeguir) return;
+    if (PL.espera) { if (PL.tocable) PL.arrancar(); return; }
+    if (!PL.listo) PL.rapido = 4;                        // apura (no salta: se ve igual, pero más rápido)
   });
   pSeguir.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1436,7 +1468,7 @@
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
       corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), sonido: () => Son.on,
-      hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, puestos: PL.puestos, total: PL.total, listo: PL.listo }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
+      hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, espera: !!PL.espera, tocable: !!PL.tocable, puestos: PL.puestos, total: PL.total, listo: PL.listo }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
