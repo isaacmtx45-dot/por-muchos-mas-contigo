@@ -118,12 +118,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   pointer-events: auto; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #ffffff33;
   background: #0009; font-size: 15px; transition: background .3s ease, border-color .3s ease;
 }
-/* O · el sonido: empieza apagado (tachado); encendido, dorado */
-.barra .sonido { min-width: 44px; padding: 0; font-size: 18px; color: var(--suave); position: relative; }
-.barra .sonido::after { content: ""; position: absolute; left: 12px; right: 12px; top: 50%; height: 1.5px; background: currentColor;
-  transform: rotate(-40deg); transition: opacity .3s ease; }
-.barra .sonido[aria-pressed="true"] { color: var(--oro); border-color: #ffe08a88; }
-.barra .sonido[aria-pressed="true"]::after { opacity: 0; }
 .pista { margin: 0; color: var(--suave); font-size: 14px; text-shadow: 0 1px 6px #000; }
 
 .ficha {
@@ -360,8 +354,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .luna svg { flex: none; width: 30px; height: 30px; filter: drop-shadow(0 0 6px #fff4); }
 .luna b { color: var(--tinta); font-weight: 600; }
 
-/* ---------- «Más ✦» (el menú), E · el recorrido, I · el reloj ---------- */
-.barra #mas { border-color: #ffffff55; }
+/* ---------- «Jugar» (los pasos en cadena), E · el recorrido, I · el reloj ---------- */
 .menu-ops { display: grid; gap: 10px; margin-top: 6px; }
 .menu-ops button {
   display: block; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 14px;
@@ -370,11 +363,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .menu-ops button:hover { background: #ffffff18; border-color: #ffe08a66; }
 .menu-ops b { display: block; font-family: var(--serif); font-weight: 400; font-size: 18px; }
 .menu-ops small { display: block; margin-top: 2px; color: var(--suave); font-size: 13px; }
-/* el juego cerrado: la nota de qué falta y la marca de lo ya visto (él, 22-dic) */
+/* la cadena (él, 23-dic): la nota de qué sigue, la marca ✓ de lo terminado y el candado de lo que todavía no se abre */
 .menu-nota { margin: 0; color: var(--oro); font-size: 14px; text-align: center; }
 .menu-ops b i { font-style: normal; color: var(--oro); font-family: system-ui, sans-serif; font-size: 15px; }
 .menu-ops button.hecho { border-color: #ffe08a44; }
-.barra button.cerrado { color: var(--suave); }
+.menu-ops button.sigue { border-color: #ffe08aaa; background: #ffe08a14; }
+.menu-ops button:disabled { opacity: .45; cursor: default; }
+.menu-ops button:disabled:hover { background: #ffffff0c; border-color: #ffffff2a; }
+.menu-ops b em { font-style: normal; font-family: system-ui, sans-serif; color: var(--suave); }
 .recorrido { gap: 8px; }
 .recorrido button { padding: 0 14px; min-width: 44px; }
 .recorrido .pista { min-width: 64px; text-align: center; }

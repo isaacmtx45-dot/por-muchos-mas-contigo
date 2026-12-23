@@ -62,6 +62,78 @@
     return JSON.parse(new TextDecoder().decode(claro));
   }
 
+  // ---------- su canción de fondo (él, 23-dic, chat 24) ----------
+  // «Robot Voices – Lover», la que él hizo para la de Navidad, TAL CUAL, cifrada en datos/c.bin con la misma clave (mismo
+  // formato que h.bin). Se empieza a bajar al abrir la página (11,8 MB: así llega mientras ella escribe la clave y pasa el
+  // túnel); se abre con la clave y arranca cuando el túnel termina, con un fundido de entrada de 7 s. Suena siempre, en bucle:
+  // dos <audio> que se turnan con un fundido cruzado de 5 s (el que él eligió para Navidad). Escribir la clave es el toque que
+  // Chrome exige para que suene; si aun así no dejara, arranca con el siguiente toque en cualquier parte.
+  const C_BIN = DEV ? 'datos/dev.mp3' : 'datos/c.bin';
+  const cBin = fetch(C_BIN).then((r) => { if (!r.ok) throw new Error('canción ' + r.status); return r.arrayBuffer(); });
+  cBin.catch(() => {});
+  const Musica = (() => {
+    const FUNDIDO = 5, ENTRADA = 7, VOL = 1;
+    let els = [], actual = 0, cruzando = false, quiere = false, sonando = false, entra = 0, entro = false, reloj = 0, dormida = false, abriendo = null, falla = '';
+    const curva = (p) => p * p;                           // la entrada arranca despacito (el oído no oye lineal)
+    function abrir(clave) {                            // con la clave recién escrita; no espera a nadie
+      if (!abriendo) abriendo = (async () => {
+        const buf = new Uint8Array(await cBin);
+        let datos = buf;
+        if (!DEV) {
+          const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
+          const llave = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: buf.subarray(0, 16), iterations: 310000, hash: 'SHA-256' },
+            base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+          datos = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(16, 28) }, llave, buf.subarray(28));
+        }
+        const url = URL.createObjectURL(new Blob([datos], { type: 'audio/mpeg' }));
+        els = [new Audio(url), new Audio(url)];
+        els.forEach((e) => { e.preload = 'auto'; e.volume = 0; });
+        if (quiere) tocar();
+      })().catch((e) => { falla = String(e && e.message || e); });
+      return abriendo;
+    }
+    function paso() {
+      const a = els[actual], b = els[1 - actual], d = a.duration;
+      let v = VOL;
+      if (entra) { const p = Math.min(1, (performance.now() - entra) / (ENTRADA * 1000)); v = VOL * curva(p); if (p >= 1) entra = 0; }
+      if (!isFinite(d) || !d) { a.volume = v; return; }
+      const falta = d - a.currentTime;
+      if (!cruzando && falta <= FUNDIDO) { cruzando = true; b.currentTime = 0; b.volume = 0; b.play().catch(() => {}); }
+      if (cruzando) {                                  // potencia constante (coseno/seno), como en Navidad
+        const p = Math.min(1, Math.max(0, 1 - falta / FUNDIDO));
+        a.volume = v * Math.cos(p * Math.PI / 2); b.volume = v * Math.sin(p * Math.PI / 2);
+        if (p >= 1 || a.ended) { a.pause(); a.volume = v; actual = 1 - actual; cruzando = false; }
+      } else a.volume = v;
+    }
+    async function tocar() {
+      if (!els.length || sonando) return;
+      const quienes = cruzando ? els : [els[actual]];
+      try { await Promise.all(quienes.map((e) => e.play())); }
+      catch (e) {                                      // el navegador no dejó: con el siguiente toque, en cualquier parte
+        quienes.forEach((x) => x.pause()); falla = 'sin permiso para sonar';
+        const f = () => { removeEventListener('pointerdown', f, true); removeEventListener('keydown', f, true); tocar(); };
+        addEventListener('pointerdown', f, true); addEventListener('keydown', f, true);
+        return;
+      }
+      sonando = true; falla = '';
+      if (!entro) { entro = true; entra = performance.now(); }   // el fundido de 7 s, solo la primera vez
+      clearInterval(reloj); reloj = setInterval(paso, 40); paso();
+    }
+    function pausar() { sonando = false; clearInterval(reloj); els.forEach((e) => e.pause()); }
+    // con la pestaña oculta se pausa (los relojes se frenan y el cruce fallaría) y sigue al volver
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && sonando) { pausar(); dormida = true; }
+      else if (!document.hidden && dormida) { dormida = false; tocar(); }
+    });
+    return {
+      abrir, FUNDIDO, ENTRADA,
+      empezar() { quiere = true; return tocar(); },
+      get estado() { return { lista: els.length > 0, sonando, cruzando, falla, vol: els.length ? +els[actual].volume.toFixed(2) : 0,
+        t: els.length ? +els[actual].currentTime.toFixed(1) : 0, d: els.length ? els[0].duration : 0 }; },
+      saltar(seg) { if (els[actual]) els[actual].currentTime = seg; },   // solo para la prueba: mirar el cruce del bucle
+    };
+  })();
+
   function avisar(t) {
     aviso.textContent = t;
     form.classList.remove('tiembla'); void form.offsetWidth; form.classList.add('tiembla');
@@ -79,6 +151,7 @@
       return;
     }
     campo.blur();
+    Musica.abrir(c);                                   // la canción se abre mientras pasa el túnel
     empezar(datos);
   });
 
@@ -134,7 +207,9 @@
   // ---------- N · vibración corta en los momentos grandes (Android Chrome; en el PC no hace nada) ----------
   const vib = (p) => { try { if (!instante() && navigator.vibrate) navigator.vibrate(p); } catch (e) { /* sin vibración */ } };
 
-  // ---------- O · sonido suave hecho por la página (Web Audio, sin archivos). Empieza APAGADO: lo enciende ella ----------
+  // ---------- O · sonido suave hecho por la página (Web Audio, sin archivos). APAGADO desde el 23-dic (chat 24): él quitó el
+  // botón ♪ y ahora suena su canción siempre. Si quiere estos tintineos encima de la canción: Son.on = true y crear Son.ctx
+  // en el envío de la clave (es el toque que lo permite) ----------
   const Son = { ctx: null, on: false };
   const ESCALA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];      // pentatónica de do: nunca desafina
   function nota(f, cuando = 0, dur = 1.6, vol = 0.12) {
@@ -682,18 +757,26 @@
 
   // ---------- explorar: tocar un mes, tocar una estrella ----------
   let explorando = false, vioFinal = false;
-  // el juego se abre solo después de los tres rincones (él, 22-dic, chat 22): «primero se tenga que hacer primero el de ver nuestra
-  // historia, el hilo y nuestro reloj para luego si jugar». Basta con abrirlos; se recuerda en este teléfono (localStorage)
-  const LLAVE_HECHO = 'pmmc-hecho';
+  // «Jugar» (él, 23-dic, chat 24; reemplaza el 🔒 único del 22-dic): ya no hay «Más ✦». Dentro de «Jugar» van, EN CADENA,
+  // la historia → el hilo → el reloj → «¿Quién lo dijo?»: solo el primero abierto y, al TERMINAR uno, se abre el siguiente
+  // (cada uno con su 🔒). Terminar: la historia, al llegar a su última estrella; el hilo, al tocar para seguir cuando acaba;
+  // el reloj, al cerrarlo; el juego, al contestar la última. Lo terminado se puede repetir. Se recuerda en este teléfono
+  // (localStorage, llave nueva: la de antes contaba con solo abrirlos).
+  const LLAVE_HECHO = 'pmmc-cadena';
   const hecho = new Set((() => { try { return JSON.parse(localStorage.getItem(LLAVE_HECHO) || '[]'); } catch (er) { return []; } })());
-  const RINCONES = [['historia', 'Ver nuestra historia', 'De estrella especial en estrella especial'],
-    ['hilo', 'El hilo', 'Los días que no hemos dejado de hablar'], ['reloj', 'Nuestro reloj', 'A qué hora hablamos']];
-  const rincones = () => (D ? RINCONES.filter(([k]) => (k !== 'hilo' || D.racha) && (k !== 'reloj' || D.reloj)) : []);
-  const faltan = () => rincones().filter(([k]) => !hecho.has(k));
+  const PASOS = [['historia', 'Ver nuestra historia', 'De estrella especial en estrella especial'],
+    ['hilo', 'El hilo', 'Los días que no hemos dejado de hablar'], ['reloj', 'Nuestro reloj', 'A qué hora hablamos'],
+    ['juego', '¿Quién lo dijo?', 'Preguntas de nuestras conversaciones']];
+  const pasos = () => (D ? PASOS.filter(([k]) => (k !== 'hilo' || D.racha) && (k !== 'reloj' || D.reloj) && (k !== 'juego' || (D.juego && D.juego.length))) : []);
+  const abiertoPaso = (k) => { const ps = pasos(), i = ps.findIndex(([x]) => x === k); return i >= 0 && ps.slice(0, i).every(([x]) => hecho.has(x)); };
+  const faltan = () => pasos().filter(([k]) => !hecho.has(k) && k !== 'juego');
+  let recienHecho = false;                          // al salir de un paso recién terminado, «Jugar» se abre solo: se ve el siguiente
   function hacer(k) {
     if (hecho.has(k)) return;
-    hecho.add(k); try { localStorage.setItem(LLAVE_HECHO, JSON.stringify([...hecho])); } catch (er) { /* sin almacenamiento: vale por esta visita */ }
+    hecho.add(k); recienHecho = k !== 'juego';
+    try { localStorage.setItem(LLAVE_HECHO, JSON.stringify([...hecho])); } catch (er) { /* sin almacenamiento: vale por esta visita */ }
   }
+  function mostrarSiguiente() { if (recienHecho) { recienHecho = false; if (!vioFinal || faltan().length) abrirMenu(); } }
   const alFinalBtn = $('#alFinal'), finalEl = $('#final');
 
   // qué botones se ven arriba, según dónde esté: un solo sitio para decidirlo. Si la barra ya se ve y cambia, se desvanece,
@@ -706,15 +789,14 @@
   }
   function botones() {
     const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = abierto(finalEl);
-    // el juego vive SOLO en «Jugar» (no en «Más ✦»), cerrado con 🔒 hasta abrir los tres rincones. Después del final la
-    // pista se calla en pantallas angostas: así caben Jugar + Más + Final + ♪ en 412 px
-    const cerrado = faltan().length > 0, angosta = innerWidth < 520;
-    const e = { volver: enZoom, jugar: hayJuego && !enZoom && !jugando, mas: !enZoom && !jugando,
-      final: vioFinal && !enZoom && !jugando, textoJugar: cerrado ? 'Jugar 🔒' : 'Jugar ✦',
+    // «Jugar» abre los pasos en cadena (23-dic). Después del final la pista se calla en pantallas angostas: Jugar + Final
+    const angosta = innerWidth < 520;
+    const e = { volver: enZoom, jugar: (hayJuego || pasos().length > 0) && !enZoom && !jugando,
+      final: vioFinal && !enZoom && !jugando,
       pista: jugando ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? (angosta ? '' : 'Toca un mes') : 'Toca un mes para acercarte' };
     const aplicar = () => {
-      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar; jugarBtn.textContent = e.textoJugar; jugarBtn.classList.toggle('cerrado', e.textoJugar !== 'Jugar ✦');
-      pista.hidden = !e.pista; alFinalBtn.hidden = !e.final; masBtn.hidden = !e.mas; pista.textContent = e.pista;
+      volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar;
+      pista.hidden = !e.pista; alFinalBtn.hidden = !e.final; pista.textContent = e.pista;
       barra.classList.remove('cambia');
     };
     const firma = JSON.stringify(e), estaba = abierto(barra);
@@ -982,46 +1064,43 @@
 
   function salirDelJuego() {           // el juego termina en el final
     J.activo = false; ver(juegoEl, false);
+    hacer('juego');
     irAlFinal();
   }
-  jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); if (faltan().length) abrirMenu(); else jugar(); });
-  $('#sonido').addEventListener('click', (e) => {       // O · el primer toque crea el audio (el navegador lo exige así)
-    e.stopPropagation();
-    try { Son.ctx = Son.ctx || new (window.AudioContext || window.webkitAudioContext)(); Son.ctx.resume(); } catch (er) { return; }
-    Son.on = !Son.on; e.currentTarget.setAttribute('aria-pressed', String(Son.on));
-    if (Son.on) acorde();
-  });
+  jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); if (abierto(menuEl)) ver(menuEl, false); else abrirMenu(); });
   juegoEl.addEventListener('click', (e) => e.stopPropagation());
 
-  // ---------- «Más ✦»: los rincones del cielo (el juego, en «Jugar», sigue siendo el único camino al final) ----------
-  const menuEl = $('#menu'), masBtn = $('#mas'), relojEl = $('#reloj'), tourEl = $('#recorrido');
+  // ---------- «Jugar»: los pasos en cadena (el juego, el último, sigue siendo el único camino al final) ----------
+  const menuEl = $('#menu'), relojEl = $('#reloj'), tourEl = $('#recorrido');
   let HI = null, TR = null;                          // D · el hilo que se está dibujando · E · el recorrido en curso
   function abrirMenu() {
     cerrarFicha(); cerrarReloj();
-    const ops = rincones(), cont = $('#menuOps'), n = faltan().length; cont.innerHTML = '';
-    if (n && D.juego && D.juego.length) {            // mientras el juego esté cerrado, dice qué falta
+    const ops = pasos(), cont = $("#menuOps"), n = faltan().length; cont.innerHTML = "";
+    if (n) {                                         // mientras quede algo cerrado, dice cómo se abre
       const nota = document.createElement('p'); nota.className = 'menu-nota';
-      nota.textContent = n === ops.length ? 'Para jugar «¿Quién lo dijo?», primero mira estas tres'
-        : `Para jugar «¿Quién lo dijo?», ${n === 1 ? 'te falta una' : `te faltan ${n}`}`;
+      nota.textContent = n === ops.length - 1 ? 'Uno a la vez: al terminar cada uno, se abre el siguiente' : 'Al terminar este, se abre el siguiente';
       cont.appendChild(nota);
     }
+    const sigue = ops.find(([k]) => !hecho.has(k) && abiertoPaso(k));
     for (const [k, t, s] of ops) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k;
-      if (hecho.has(k)) b.classList.add('hecho');
-      b.innerHTML = `<b>${t}${hecho.has(k) ? ' <i>✓</i>' : ''}</b><small>${s}</small>`;
-      b.addEventListener('click', (e) => { e.stopPropagation(); ver(menuEl, false); ({ historia: recorrido, hilo, reloj: abrirReloj })[k](); });
+      const listo = hecho.has(k), puede = abiertoPaso(k);
+      if (listo) b.classList.add('hecho');
+      if (sigue && sigue[0] === k) b.classList.add('sigue');
+      b.disabled = !puede;
+      const sub = k === 'juego' ? `${D.juego.length} preguntas de nuestras conversaciones` : s;
+      b.innerHTML = `<b>${t}${listo ? ' <i>✓</i>' : puede ? '' : ' <em>🔒</em>'}</b><small>${sub}</small>`;
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (!abiertoPaso(k)) return; ver(menuEl, false); ({ historia: recorrido, hilo, reloj: abrirReloj, juego: jugar })[k](); });
       cont.appendChild(b);
     }
     ver(menuEl, true);
   }
-  masBtn.addEventListener('click', (e) => { e.stopPropagation(); if (abierto(menuEl)) ver(menuEl, false); else abrirMenu(); });
   $('#cerrarMenu').addEventListener('click', (e) => { e.stopPropagation(); ver(menuEl, false); });
   menuEl.addEventListener('click', (e) => e.stopPropagation());
 
   // ---------- D · el hilo: una línea de luz une, una por una, las estrellas desde el 17 de febrero ----------
   function hilo() {
     const r = D.racha; if (!r) return;
-    hacer('hilo');
     alejar(false); cerrarFicha();
     const ds = dias.filter((d) => d.f >= r.desde && d.f <= r.hasta);
     // de qué estrella sale el tramo de cada día: dentro del mes, de la ya encendida más cercana (queda una constelación por
@@ -1041,8 +1120,9 @@
       .then(() => {
         callar();
         if (!HI) return;
+        hacer('hilo');
         HI.sale = performance.now();
-        setTimeout(() => { HI = null; relato.classList.remove('arriba'); botones(); }, instante() ? 0 : 900);
+        setTimeout(() => { HI = null; relato.classList.remove('arriba'); botones(); mostrarSiguiente(); }, instante() ? 0 : 900);
       });
     HI.cuenta = relato.querySelector('.dice');
   }
@@ -1072,7 +1152,7 @@
   // ---------- E · «Ver nuestra historia»: la cámara va de estrella especial en estrella especial ----------
   const PASO_MS = 8000;
   function recorrido() {
-    hacer('historia'); cerrarFicha(); cerrarReloj();
+    cerrarFicha(); cerrarReloj();
     const lista = [...grupos[0].dias, ...dias].filter((d) => d.esp && (d.antes || d.f <= hasta)).sort((a, b) => (a.f < b.f ? -1 : 1));
     TR = { lista, k: -1, pausa: false, reloj: 0 };
     $('#trPausa').textContent = '❚❚'; $('#trPausa').setAttribute('aria-label', 'Pausa');
@@ -1084,6 +1164,7 @@
     TR.k = Math.max(0, Math.min(k, TR.lista.length - 1));
     const d = TR.lista[TR.k], mismo = zoomG === d.g;
     $('#trNum').textContent = `${TR.k + 1} de ${TR.lista.length}`;
+    if (TR.k === TR.lista.length - 1) hacer('historia');   // terminó: llegó a la última estrella
     if (!mismo) { cerrarFicha(); zoomG = d.g; irA(objetivo(d.g), 1300); }
     TR.abre = setTimeout(() => { if (TR) abrirFicha(d); }, mismo || instante() ? 0 : 1250);
     seguir();
@@ -1095,7 +1176,7 @@
   function salirRecorrido() {
     if (!TR) return;
     clearTimeout(TR.reloj); clearTimeout(TR.abre); TR = null;
-    ver(tourEl, false); alejar(true); botones();
+    ver(tourEl, false); alejar(true); botones(); mostrarSiguiente();
   }
   $('#trAtras').addEventListener('click', (e) => { e.stopPropagation(); paso(TR.k - 1); });
   $('#trAdelante').addEventListener('click', (e) => { e.stopPropagation(); paso(TR.k + 1); });
@@ -1113,7 +1194,6 @@
   const angulo = (h) => (h / 24) * 2 * Math.PI - Math.PI / 2;   // medianoche arriba, mediodía abajo
   function abrirReloj() {
     const R0 = D.reloj; if (!R0) return;
-    hacer('reloj');
     cerrarFicha(); ver(menuEl, false);
     const max = Math.max(...R0.horas), svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', '-120 -120 240 240'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Mensajes por hora');
@@ -1173,7 +1253,7 @@
   function cerrarReloj() {
     if (!abierto(relojEl)) return;
     if (RL) RL.gira = null;
-    RL = null; ver(relojEl, false); botones();
+    RL = null; ver(relojEl, false); hacer('reloj'); botones(); mostrarSiguiente();
   }
   $('#cerrarReloj').addEventListener('click', (e) => { e.stopPropagation(); cerrarReloj(); });
   relojEl.addEventListener('click', (e) => e.stopPropagation());
@@ -1467,7 +1547,7 @@
     medir(); requestAnimationFrame(bucle);
     window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
-      corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), sonido: () => Son.on,
+      corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), musica: () => Musica.estado, musicaSaltar: (s) => Musica.saltar(s),
       hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, espera: !!PL.espera, tocable: !!PL.tocable, puestos: PL.puestos, total: PL.total, listo: PL.listo }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
@@ -1497,12 +1577,15 @@
     visibleHasta = -2;
     if (D.tunel) await tunel();
     if (q.has('tunel')) return;                                      // ?tunel=…: solo la foto del túnel
+    const sonar = Musica.empezar();                                  // su canción: desde la primera estrella, entrando en 7 s
     visibleHasta = 0; foco = { d: dias[0] };                         // el primer mensaje, ya estrella
     dias[0].tv = performance.now();
     grupos[0].dias.forEach((d) => { d.tv = 1e15; });                  // las de «antes» nacen cuando les toque (no de golpe)
     if (q.has('medir') && estadisticas) {    // ?medir: cómo le fue al teléfono con el túnel (para probarlo en el suyo)
       const e = estadisticas;
-      await decir([['chica', `Túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95}) · cielo: ${par.fuente || 'sin sensor'} (${par.n})`]], true);
+      await Promise.race([sonar, espera(2500)]);                    // que Chrome conteste antes de decir si suena
+      const m = Musica.estado;
+      await decir([['chica', `Túnel: ${fmt(e.pasaron)} de ${fmt(e.globos)} globos · 1 de cada ${e.paso} · cuadro ${e.ms_mediana} ms (p95 ${e.ms_p95}) · cielo: ${par.fuente || 'sin sensor'} (${par.n}) · canción: ${m.sonando ? 'suena' : m.lista ? 'lista, sin sonar' : 'todavía no llega'}${m.falla ? ' (' + m.falla + ')' : ''}`]], true);
     }
     vib(60);                                                         // N · la cuenta llegó a 1: el primer mensaje
     await decir(T().primera, true);
