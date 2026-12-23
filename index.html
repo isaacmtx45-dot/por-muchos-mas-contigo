@@ -95,6 +95,12 @@
     <div id="fFin" class="final-in" hidden>
       <h3 id="fPaginas" class="f-paginas linea"></h3>
       <div id="tarjetas" class="tarjetas linea"></div>
+      <!-- M · lo que ella escriba se abre en WhatsApp, para él -->
+      <div id="fEscribir" class="f-escribir linea" hidden>
+        <h3 id="eTitulo" class="f-paginas"></h3>
+        <textarea id="eTexto" rows="3" maxlength="1500"></textarea>
+        <button id="eEnviar" class="siguiente" type="button" disabled></button>
+      </div>
       <button id="fReleer" class="siguiente suave linea" type="button">‹ Leer otra vez</button>
       <button id="volverFinal" class="siguiente linea" type="button"></button>
     </div>
@@ -115,6 +121,7 @@
     <h2 id="fichaFecha"></h2>
     <blockquote id="fichaCita" class="cita" hidden></blockquote>
     <div id="fichaGuino" class="guino" hidden></div>
+    <div id="fichaCollage" class="f-collage" hidden></div>
     <blockquote id="fichaFrase" class="frase" hidden></blockquote>
     <p id="fichaCifras" class="cifras"></p>
     <p id="fichaLuna" class="luna" hidden></p>
@@ -135,6 +142,15 @@
     <h2 id="rHora"></h2>
     <p id="rCifra" class="cifras"></p>
     <blockquote id="rFrase" class="frase" hidden></blockquote>
+  </article>
+
+  <!-- J · un collage en grande: cada cuadro se toca -->
+  <article id="collage" class="collage" hidden role="dialog" aria-labelledby="cTit">
+    <button id="cCerrar" class="cerrar" type="button" aria-label="Cerrar">×</button>
+    <p id="cTit" class="especial"></p>
+    <div class="c-marco"><img id="cImg" alt=""><div id="cRejilla" class="c-rejilla"></div></div>
+    <p id="cTexto" class="c-texto"></p>
+    <button id="cOtro" class="siguiente suave" type="button"></button>
   </article>
 </section>
 <script src="pagina.js"></script>

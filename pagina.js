@@ -180,6 +180,17 @@
       dias.push(d); porFecha.set(f, d);
       maxN = Math.max(maxN, d.n);
     });
+    // L · después del último día, el cielo sigue apagado hasta D.enero.hasta; una estrella late con su cuenta (llega) y
+    // otra es apenas más tibia (tibia)
+    if (D.enero) {
+      const e = D.enero, un = 864e5;
+      for (let t = Date.parse(dias[dias.length - 1].f + 'T12:00:00Z') + un; ; t += un) {
+        const f = new Date(t).toISOString().slice(0, 10);
+        if (f > e.hasta) break;
+        const d = { f, ig: 0, wa: 0, tt: 0, n: 0, i: dias.length, ac, esp: null, gu: null, llega: f === e.llega, tibia: f === e.tibia };
+        dias.push(d); porFecha.set(f, d);
+      }
+    }
     // los días de antes del primer mensaje (la estrella cero, el cumpleaños de Rubén) van juntos en «antes»
     const antes = D.especiales.filter((e) => e.fecha < D.inicio)
       .map((e) => ({ f: e.fecha, ig: 0, wa: 0, tt: 0, n: 0, i: -1, ac: { ig: 0, wa: 0, tt: 0 }, esp: especiales.get(e.fecha), antes: true }));
@@ -317,7 +328,7 @@
   const pos = (d) => { const g = grupos[d.g]; return [g.cx + d.ux * g.r, g.cy + d.uy * g.r]; };
 
   function radio(d) {
-    const base = d.n ? 1.1 + 2.5 * Math.sqrt(Math.log10(1 + d.n) / Math.log10(1 + maxN)) : 0.9;
+    const base = d.n ? 1.1 + 2.5 * Math.sqrt(Math.log10(1 + d.n) / Math.log10(1 + maxN)) : d.llega ? 2.6 : 0.9;
     return (d.esp ? base + 1.2 : base) * Math.min(Math.max(vista.s * 0.42, 1), 4.2);
   }
 
@@ -378,10 +389,15 @@
     }
     if (x < -20 || y < -20 || x > W + 20 || y > H + 20) return;
     r *= 0.35 + 0.65 * nacida;
-    const [cr, cg, cb] = color(d);
+    const [cr, cg, cb] = d.llega ? [255, 196, 214] : d.tibia ? [255, 228, 196] : color(d);
     let a = d.n || d.antes ? 0.75 + 0.25 * Math.sin(t / 900 + d.fase) : 0.16;
-    if (d.f > hasta && !d.antes) a = 0.08;
+    if (d.f > hasta && !d.antes) a = d.llega ? 0.6 + 0.35 * Math.sin(ahora / 520) : d.tibia ? 0.15 : 0.08;
     a *= luz * nacida;
+    if (d.llega) {                                   // L · la que late: un halo que respira con ella
+      const h = r * (5 + 1.5 * Math.sin(ahora / 520)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
+      gr.addColorStop(0, `rgba(255,170,200,${0.8 * a})`); gr.addColorStop(1, 'rgba(255,170,200,0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, h, 0, 6.2832); ctx.fill();
+    }
     if (d.esp) {
       const h = r * (4.2 + Math.sin(t / 700 + d.fase)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
       gr.addColorStop(0, `rgba(255,224,138,${0.55 * a})`); gr.addColorStop(1, 'rgba(255,224,138,0)');
@@ -417,6 +433,13 @@
       ctx.beginPath(); ctx.moveTo(bx + s * 0.4, by + h - 0.5); ctx.lineTo(bx - s * 0.2, by + h + s * 0.7); ctx.lineTo(bx + s * 1.3, by + h - 0.5); ctx.fill();
       ctx.fillStyle = `rgba(5,6,26,${a * 0.8})`;
       for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(bx + w * (0.28 + 0.22 * k), by + h / 2, s * 0.24, 0, 6.2832); ctx.fill(); }
+    } else if (tipo === 'navidad') {                       // una llamita que titila, arriba a la derecha
+      const fx = s * 1.6, fy = -s * 2.2, h = s * (1.9 + 0.25 * Math.sin(t / 180)), w = s * 0.85;
+      const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, h * 1.8);
+      g.addColorStop(0, `rgba(255,200,110,${0.45 * a})`); g.addColorStop(1, 'rgba(255,200,110,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, fy, h * 1.8, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = `rgba(255,214,130,${a})`;
+      ctx.beginPath(); ctx.moveTo(fx, fy - h); ctx.quadraticCurveTo(fx + w, fy, fx, fy + h * 0.45); ctx.quadraticCurveTo(fx - w, fy, fx, fy - h); ctx.fill();
     } else if (tipo === 'historia') {                      // el aro de una historia
       const g = ctx.createLinearGradient(-s * 2.4, s * 2.4, s * 2.4, -s * 2.4);
       g.addColorStop(0, `rgba(255,190,90,${a})`); g.addColorStop(0.5, `rgba(255,90,140,${a})`); g.addColorStop(1, `rgba(190,110,255,${a})`);
@@ -846,8 +869,8 @@
   function llenarFicha(d) {
     const esp = d.esp || [];
     const ftit = $('#fichaEspecial');
-    ftit.hidden = !esp.length;
-    ftit.textContent = esp.map((e) => e.titulo).join(' · ');
+    ftit.hidden = !esp.length && !d.llega;
+    ftit.textContent = d.llega ? D.enero.titulo : esp.map((e) => e.titulo).join(' · ');
     $('#fichaFecha').textContent = larga(d.f);
     const conCita = esp.find((e) => e.cita), cita = $('#fichaCita');
     cita.hidden = !conCita;
@@ -855,12 +878,22 @@
     const gEl = $('#fichaGuino');
     gEl.hidden = !d.gu;
     if (d.gu) { gEl.className = 'guino g-' + d.gu.tipo; gEl.innerHTML = guino(d.gu); }
+    const col = D.collages && D.collages.fecha === d.f ? D.collages : null, cEl = $('#fichaCollage');   // J
+    cEl.hidden = !col;
+    if (col) {
+      cEl.innerHTML = col.partes.map((p, k) => `<button type="button" data-k="${k}"><img src="${p.img}" alt=""><span>` +
+        `${p.quien === 'I' ? 'Cómo la ve Isaac' : 'Cómo lo ve Sara'}</span></button>`).join('') +
+        `<p class="g-pie">Toca uno y luego cada cuadro</p>`;
+      cEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); abrirCollage(Number(b.dataset.k)); }));
+    }
     const fr = D.frase_del_dia[d.f], frase = $('#fichaFrase');
-    const mostrar = fr && !d.gu && !(conCita && fr.texto.includes(conCita.cita.texto));
+    const mostrar = fr && !d.gu && !col && !(conCita && fr.texto.includes(conCita.cita.texto));
     frase.hidden = !mostrar;
     if (mostrar) frase.innerHTML = `«${esc(fr.texto)}»<small>${quien(fr.quien)} · ${fr.hora}${fr.red ? ' · ' + RED[fr.red] : ''}</small>`;
     const cif = $('#fichaCifras');
     if (d.antes) cif.textContent = 'Antes de que habláramos por aquí';
+    else if (d.llega) cif.textContent = faltan9(d.f);
+    else if (d.tibia) cif.textContent = 'Este día todavía no llega… ✨';
     else if (d.f > hasta) cif.textContent = 'Este día todavía no llega';
     else if (!d.n) cif.textContent = 'Ese día no hablamos, pero el cielo era el mismo';
     else {
@@ -870,7 +903,7 @@
     }
     const lu = $('#fichaLuna'), L = luna(d.f);
     // en las estrellas de las páginas la ficha ya trae su guiño: sin la luna, para que quepa sin scroll en 412×740
-    lu.hidden = !!d.gu;
+    lu.hidden = !!d.gu || !!col;
     lu.innerHTML = `${L.svg}<span>${d.f > hasta && !d.antes ? 'Esa noche habrá esta luna' : 'Esa noche, los dos tenían esta luna'}` +
       `<br><b>${L.nombre[0].toUpperCase()}${L.nombre.slice(1)}</b> · ${Math.round(L.luz * 100)} % iluminada</span>`;
     ver(ficha, true);
@@ -881,6 +914,12 @@
       const dy = y > tope ? tope - y : 0, dx = x < 56 ? 56 - x : x > W - 56 ? W - 56 - x : 0;
       if (dx || dy) irA({ s: v.s, x: v.x + dx, y: v.y + dy }, 750);
     }
+  }
+  // L · la cuenta de la que late, por la fecha del teléfono
+  function faltan9(f) {
+    const h = new Date(), hoy = Date.UTC(h.getFullYear(), h.getMonth(), h.getDate());
+    const n = Math.round((Date.parse(f + 'T00:00:00Z') - hoy) / 864e5);
+    return n > 1 ? `Faltan ${fmt(n)} días` : n === 1 ? 'Es mañana ✨' : n === 0 ? 'Es hoy ✨' : 'Ya llegó ✨';
   }
   // una caja ya abierta (la ficha o la ronda del juego) que cambia de contenido: lo viejo se desvanece, la caja se estira o
   // se encoge hasta su alto nuevo y lo nuevo entra. Antes lo viejo se borraba en un cuadro y la caja saltaba de alto.
@@ -924,6 +963,10 @@
       const gl = g.lineas.map((l, k) => `<p class="wa-globo" style="--k:${k}">${esc(l.texto)}<small>${l.hora}</small></p>`).join('');
       return `<div class="g-vista wa-chat">${gl}</div><p class="g-pie">${quien(g.lineas[0].quien)}, esa noche, por WhatsApp</p>${abrir}`;
     }
+    if (g.tipo === 'navidad') {
+      return `<svg class="g-vista g-llama" viewBox="-50 -50 100 100" aria-hidden="true"><circle class="halo" r="34"/>` +
+        `<path class="llama" d="M0 -34 Q 18 -4 0 16 Q -18 -4 0 -34Z"/></svg>${citas(g.lineas)}${abrir}`;
+    }
     if (g.tipo === 'historia') {
       return `<div class="g-vista"><div class="historia"><div class="barras"><i></i><i></i><i></i></div>` +
         `<p class="h-tit">Felices tres meses</p><p class="h-num">${esc(g.cifra)}</p><p class="h-txt">${esc(g.cifra_txt)}</p></div>` +
@@ -935,6 +978,7 @@
   function cerrarFicha() {
     const corrida = abierto(ficha) && zoomG >= 0;
     ficha._gen = (ficha._gen || 0) + 1;            // un cambio de estrella a medias ya no se aplica
+    if (abierto(colEl)) ver(colEl, false);
     ficha.classList.remove('vacia'); ficha.style.height = '';
     ver(ficha, false);
     if (seleccion) { selVieja = seleccion; selViejaT = performance.now(); }
@@ -1113,7 +1157,15 @@
       for (let j = i - 1; j >= 0 && ds[j].g === d.g; j--) { const dd = Math.hypot(d.ux - ds[j].ux, d.uy - ds[j].uy); if (dd < md) { md = dd; mejor = j; } }
       return mejor;
     });
-    HI = { t0: performance.now(), dur: instante() ? 1 : 9000, ds, de, sale: 0, n: -1 };
+    // L · después del último día, el hilo sigue punteado y cada vez más tenue por los días que vienen, y se apaga en la tibia
+    const ex = D.enero && D.enero.tibia ? dias.filter((d) => d.f > r.hasta && d.f <= D.enero.tibia) : [];
+    const exs = ds.length ? [ds[ds.length - 1], ...ex] : [], exde = exs.map((d, i) => {   // como arriba: del más cercano del mes
+      if (!i || d.g !== exs[i - 1].g) return i - 1;
+      let mejor = i - 1, md = Infinity;
+      for (let j = i - 1; j >= 0 && exs[j].g === d.g; j--) { const dd = Math.hypot(d.ux - exs[j].ux, d.uy - exs[j].uy); if (dd < md) { md = dd; mejor = j; } }
+      return mejor;
+    });
+    HI = { t0: performance.now(), dur: instante() ? 1 : 9000, ds, de, ex: exs, exde, sale: 0, n: -1 };
     botones();
     relato.classList.add('arriba');                  // los meses del hilo están abajo: el texto va donde está 2025
     decir([['chica', `Desde el ${larga(r.desde)}`], ['grande', 'No hemos dejado de hablar ni un solo día'], ['dice', '1 día seguido']], true)
@@ -1144,6 +1196,16 @@
     ctx.strokeStyle = `rgba(255,224,138,${0.16 * a})`; ctx.lineWidth = 6; ctx.stroke(linea);
     ctx.strokeStyle = `rgba(255,236,170,${0.85 * a})`; ctx.lineWidth = 1.3; ctx.stroke(linea);
     ctx.setLineDash([2, 7]); ctx.strokeStyle = `rgba(255,236,170,${0.3 * a})`; ctx.lineWidth = 1.2; ctx.stroke(salto);
+    if (k >= 1 && HI.ex.length > 1) {                // lo que sigue: aparece despacio después de la línea
+      const e = instante() ? 1 : Math.min((ahora - HI.t0 - HI.dur) / 2600, 1), ex = HI.ex;
+      for (let i = 1; i < ex.length; i++) {
+        const p = Math.min(Math.max(e * (ex.length - 1) - (i - 1), 0), 1);
+        if (p <= 0) break;
+        const [x0, y0] = P(ex[HI.exde[i]]), [x1, y1] = P(ex[i]);
+        ctx.strokeStyle = `rgba(255,236,170,${(0.55 - 0.4 * i / ex.length) * a})`; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * p, y0 + (y1 - y0) * p); ctx.stroke();
+      }
+    }
     ctx.setLineDash([]);
     const n = Math.min(hastaK + 1, ds.length);       // la cuenta sube con la línea (solo se toca la página si cambia)
     if (n !== HI.n && HI.cuenta) { HI.n = n; HI.cuenta.textContent = `${fmt(n)} ${n === 1 ? 'día seguido' : 'días seguidos'}`; }
@@ -1278,7 +1340,48 @@
       `<b>${esc(p.nombre)}</b><small>${esc(p.fecha)}</small></a>`).join('');
     $('#tarjetas').hidden = !(D.paginas && D.paginas.length); $('#fPaginas').hidden = $('#tarjetas').hidden;
     $('#volverFinal').textContent = f.volver || 'Volver al cielo';
+    const es = D.escribir, eEl = $('#fEscribir');                    // M · lo que ella escriba le llega a él por WhatsApp
+    eEl.hidden = !(es && es.numero);
+    if (es && es.numero) {
+      $('#eTitulo').textContent = es.titulo; $('#eTexto').placeholder = es.ayuda; $('#eEnviar').textContent = es.boton;
+    }
   }
+  $('#eTexto').addEventListener('input', () => { $('#eEnviar').disabled = !$('#eTexto').value.trim(); });
+  $('#eEnviar').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const t = $('#eTexto').value.trim();
+    if (!t || !D.escribir) return;
+    vib(30);
+    window.open(`https://wa.me/${D.escribir.numero}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
+  });
+
+  // ---------- J · los collages «cómo te veo»: el collage en grande; al tocar un cuadro, lo que dijo quien lo hizo ----------
+  const colEl = $('#collage');
+  let colK = 0;
+  function abrirCollage(k) {
+    colK = k;
+    const p = D.collages.partes[k], img = $('#cImg');
+    img.src = p.img; img.style.aspectRatio = `${p.ancho} / ${p.alto}`;
+    $('#cTit').textContent = p.quien === 'I' ? 'Cómo la ve Isaac' : 'Cómo lo ve Sara';
+    $('#cOtro').textContent = p.quien === 'I' ? 'Ver cómo lo ve Sara ›' : '‹ Ver cómo la ve Isaac';
+    $('#cRejilla').innerHTML = p.cuadros.map((c, i) => `<button type="button" data-i="${i}" aria-label="${esc(c.nombre)}"></button>`).join('');
+    $('#cRejilla').querySelectorAll('button').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); cuadro(Number(b.dataset.i)); }));
+    cuadro(-1);
+    ver(colEl, true);
+  }
+  function cuadro(i) {
+    const p = D.collages.partes[colK], t = $('#cTexto');
+    $('#cRejilla').querySelectorAll('button').forEach((b, j) => b.classList.toggle('sel', j === i));
+    const c = p.cuadros[i], html = i < 0 ? '<span class="c-ayuda">Toca un cuadro</span>'
+      : `<b>${esc(c.nombre)}</b>«${c.texto.split(' / ').map(esc).join('<br>')}»<small>${quien(p.quien)}, ${c.hora}</small>`;
+    clearTimeout(t._muda);
+    if (instante() || !abierto(colEl)) { t.innerHTML = html; t.scrollTop = 0; return; }
+    t.classList.add('muda');                          // lo viejo se desvanece y entra lo nuevo
+    t._muda = setTimeout(() => { t.innerHTML = html; t.scrollTop = 0; t.classList.remove('muda'); }, 260);
+  }
+  $('#cOtro').addEventListener('click', (e) => { e.stopPropagation(); abrirCollage(1 - colK); });
+  $('#cCerrar').addEventListener('click', (e) => { e.stopPropagation(); ver(colEl, false); });
+  colEl.addEventListener('click', (e) => e.stopPropagation());
 
   // el final tiene tres partes: fInicio («el mismo cielo» + cifras) → fCarta (su carta, hoja por hoja) → fFin (las páginas)
   let carta = [], hoja = -1, relojes = [];
@@ -1556,6 +1659,7 @@
       const m = q.get('mes'), gi = grupos.findIndex((g) => g.clave === m);
       if (gi >= 0) { acercar(gi); vista.s = objetivo(gi).s; Object.assign(vista, objetivo(gi)); anim = null; }
       if (q.get('dia') && porFecha.get(q.get('dia'))) abrirFicha(porFecha.get(q.get('dia')));
+      if (q.has('collage') && D.collages) { abrirCollage(Number(q.get('collage')) || 0); if (q.has('cuadro')) cuadro(Number(q.get('cuadro'))); }   // foto
       const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu }[q.get('rincon')];   // ?rincon=…: para la foto
       if (rin) rin();
       if (q.has('juego')) {         // ?juego=N: N rondas respondidas (la primera opción) para la foto
