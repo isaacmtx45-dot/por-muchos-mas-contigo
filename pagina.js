@@ -569,7 +569,7 @@
       const z = (T_.cam - g.s) / PROF_LEG;
       if (z <= 0 || z >= 1) continue;
       const sc = escalaL(z), a = opac(z);
-      const sp = g.t ? spriteTexto(g) : sprite(['ig', 'wa', 'tt'].indexOf(g.r), g.q === 'S' ? 1 : 0, g.largo || 3);
+      const sp = g.t ? spriteTexto(g) : sprite(['ig', 'wa', 'tt'].indexOf(g.r), g.q === 'S' ? 1 : 0, g.largo ?? 3);   // ?? y no ||: largo 0 es una foto o video (con || salía como texto con una rayita, 23-dic)
       const w = (g.t ? g.w : sp.width / 2) * sc, h = (g.t ? g.h : sp.height / 2) * sc;
       const x = cx + g.X * R0 * sc * 1.6, y = cy + g.Y * R0 * sc * 1.3;
       ctx.globalAlpha = a;
