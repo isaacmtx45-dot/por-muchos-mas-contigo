@@ -125,9 +125,10 @@
     <blockquote id="fichaFrase" class="frase" hidden></blockquote>
     <p id="fichaCifras" class="cifras"></p>
     <p id="fichaLuna" class="luna" hidden></p>
+    <button id="fichaSigue" class="siguiente" type="button" hidden></button>
   </article>
 
-  <!-- «Jugar»: los cuatro pasos en cadena (historia → hilo → reloj → «¿Quién lo dijo?»), cada uno con su candado -->
+  <!-- «Jugar»: los siete pasos en cadena (historia → hilo → reloj → F → G → H → «¿Quién lo dijo?»), cada uno con su candado -->
   <article id="menu" class="ficha menu" hidden role="dialog" aria-labelledby="menuTit">
     <button id="cerrarMenu" class="cerrar" type="button" aria-label="Cerrar">×</button>
     <p id="menuTit" class="especial">Jugar</p>
@@ -142,6 +143,14 @@
     <h2 id="rHora"></h2>
     <p id="rCifra" class="cifras"></p>
     <blockquote id="rFrase" class="frase" hidden></blockquote>
+  </article>
+
+  <!-- F · «Encuentra la estrella», G · «Ordena la historia» y H · «Nuestras palabras»: el mismo panel -->
+  <article id="reto" class="ficha reto" hidden aria-live="polite" aria-labelledby="retoTit">
+    <button id="cerrarReto" class="cerrar" type="button" aria-label="Cerrar">×</button>
+    <p id="retoTit" class="especial"></p>
+    <div id="retoCuerpo"></div>
+    <button id="retoSigue" class="siguiente" type="button"></button>
   </article>
 
   <!-- J · un collage en grande: cada cuadro se toca -->

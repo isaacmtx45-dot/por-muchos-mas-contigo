@@ -316,13 +316,22 @@
       g.cy = arriba + ch * (f + 0.5) + (al() - 0.5) * ch * 0.12;
       g.r = g.clave === 'antes' ? R * 0.45 : R;
     });
-    if (zoomG >= 0) Object.assign(vista, objetivo(zoomG));
+    if (zoomG >= 0) Object.assign(vista, objetivo(zoomG)); else if (enReto()) Object.assign(vista, base());
   }
 
   function objetivo(gi) {
-    const g = grupos[gi], alto = H - 64 - 40, rz = Math.min(W * 0.42, alto * 0.42);
+    const g = grupos[gi], alto = H - 64 - (BU ? altoReto() + 12 : 40), rz = Math.min(W * 0.42, alto * 0.42);
     const s = rz / g.r;
     return { s, x: W / 2 - g.cx * s, y: 64 + alto * 0.46 - g.cy * s };
+  }
+
+  // F, G y H: con su panel abajo, el cielo entero se encoge lo justo para que no le tape la última fila de meses
+  const enReto = () => !!(BU || PA || (OR && OR.camino));
+  const altoReto = () => (reto.hidden || reto.classList.contains('sale') ? 40 : (parseFloat(reto.style.height) || reto.offsetHeight) + 26);   // si va cambiando de alto, el alto al que va
+  function base() {
+    if (!enReto()) return { s: 1, x: 0, y: 0 };
+    const s = Math.min(1, (H - 64 - altoReto()) / (H - 64 - 130));
+    return { s, x: (W / 2) * (1 - s), y: 64 * (1 - s) };
   }
 
   const pos = (d) => { const g = grupos[d.g]; return [g.cx + d.ux * g.r, g.cy + d.uy * g.r]; };
@@ -368,6 +377,9 @@
       if (d.antes ? visibleHasta < -1 : d.i > visibleHasta) continue;
       estrella(d, t, g.luz, nace(d));
     }
+    if (OR && OR.camino) dibujarCamino();          // G · el camino entre las seis
+    const late = BU && BU.senala ? BU.meta : PA && PA.p ? porFecha.get(PA.p.primera.fecha) : null;
+    if (late) latido(late, ahora);                 // F · la que se señala · H · la primera vez
     if (HI) dibujarHilo();                         // D · el hilo, encima de las estrellas que une
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // el juego: un velo oscuro tapa los meses (para que el corazón no quede encima de ellos) y la estrella de la frase
@@ -392,11 +404,15 @@
     const [cr, cg, cb] = d.llega ? [255, 196, 214] : d.tibia ? [255, 228, 196] : color(d);
     let a = d.n || d.antes ? 0.75 + 0.25 * Math.sin(t / 900 + d.fase) : 0.16;
     if (d.f > hasta && !d.antes) a = d.llega ? 0.6 + 0.35 * Math.sin(ahora / 520) : d.tibia ? 0.15 : 0.08;
-    a *= luz * nacida;
+    a *= luz * nacida * (d.mm == null ? 1 : d.mm);
     if (d.llega) {                                   // L · la que late: un halo que respira con ella
       const h = r * (5 + 1.5 * Math.sin(ahora / 520)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
       gr.addColorStop(0, `rgba(255,170,200,${0.8 * a})`); gr.addColorStop(1, 'rgba(255,170,200,0)');
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, h, 0, 6.2832); ctx.fill();
+    }
+    if (d.mk > 0.01) {                               // F · cerca de la que busca · H · los días de la palabra
+      const h = 6 + 14 * d.mk * Math.min(Math.max(vista.s, 0.8), 2.2);
+      ctx.globalAlpha = Math.min(1, 0.25 + 0.75 * d.mk) * luz * nacida; ctx.drawImage(PA ? HALO.oro : HALO.fuego, x - h, y - h, 2 * h, 2 * h); ctx.globalAlpha = 1;
     }
     if (d.esp) {
       const h = r * (4.2 + Math.sin(t / 700 + d.fase)), gr = ctx.createRadialGradient(x, y, 0, x, y, h);
@@ -457,8 +473,9 @@
       const g = grupos[i], meta = zoomG < 0 || zoomG === i ? 1 : 0.22;
       g.luz = ya || g.luz == null ? meta : hacia(g.luz, meta, dt, 260);
     }
-    const jugando = !!(J && J.activo);
-    velo = ya ? (jugando ? 0.84 : 0) : hacia(velo, jugando ? 0.84 : 0, dt, 300);
+    const jugando = !!(J && J.activo), oscuro = jugando || !!(OR && !OR.camino);
+    velo = ya ? (oscuro ? 0.84 : 0) : hacia(velo, oscuro ? 0.84 : 0, dt, 300);
+    brillos(dt, ya);
     luzCorazon = ya ? (jugando ? 1 : 0) : hacia(luzCorazon, jugando ? 1 : 0, dt, jugando ? 300 : 450);
     const habla = relato.childElementCount > 0 && !relato.querySelector('.sale');
     luzNombres = ya ? (habla ? 0 : 1) : hacia(luzNombres, habla ? 0 : 1, dt, 350);
@@ -781,7 +798,7 @@
   // ---------- explorar: tocar un mes, tocar una estrella ----------
   let explorando = false, vioFinal = false;
   // «Jugar» (él, 23-dic, chat 24; reemplaza el 🔒 único del 22-dic): ya no hay «Más ✦». Dentro de «Jugar» van, EN CADENA,
-  // la historia → el hilo → el reloj → «¿Quién lo dijo?»: solo el primero abierto y, al TERMINAR uno, se abre el siguiente
+  // la historia → el hilo → el reloj → encuentra la estrella → ordena la historia → nuestras palabras → «¿Quién lo dijo?»: solo el primero abierto y, al TERMINAR uno, se abre el siguiente
   // (cada uno con su 🔒). Terminar: la historia, al llegar a su última estrella; el hilo, al tocar para seguir cuando acaba;
   // el reloj, al cerrarlo; el juego, al contestar la última. Lo terminado se puede repetir. Se recuerda en este teléfono
   // (localStorage, llave nueva: la de antes contaba con solo abrirlos).
@@ -789,9 +806,12 @@
   const hecho = new Set((() => { try { return JSON.parse(localStorage.getItem(LLAVE_HECHO) || '[]'); } catch (er) { return []; } })());
   const PASOS = [['historia', 'Ver nuestra historia', 'De estrella especial en estrella especial'],
     ['hilo', 'El hilo', 'Los días que no hemos dejado de hablar'], ['reloj', 'Nuestro reloj', 'A qué hora hablamos'],
+    ['buscar', 'Encuentra la estrella', 'Una pista, y la buscas en el cielo'],
+    ['ordenar', 'Ordena la historia', 'Qué pasó primero y qué después'],
+    ['palabras', 'Nuestras palabras', 'Los días en que las hemos dicho'],
     ['juego', '¿Quién lo dijo?', 'Preguntas de nuestras conversaciones']];
-  const pasos = () => (D ? PASOS.filter(([k]) => (k !== 'hilo' || D.racha) && (k !== 'reloj' || D.reloj) && (k !== 'juego' || (D.juego && D.juego.length))) : []);
-  const abiertoPaso = (k) => { const ps = pasos(), i = ps.findIndex(([x]) => x === k); return i >= 0 && ps.slice(0, i).every(([x]) => hecho.has(x)); };
+  const pasos = () => (D ? PASOS.filter(([k]) => (k !== 'hilo' || D.racha) && (k !== 'reloj' || D.reloj) && (!['buscar', 'ordenar', 'palabras'].includes(k) || (D[k] && D[k].length)) && (k !== 'juego' || (D.juego && D.juego.length))) : []);
+  const abiertoPaso = (k) => { if (hecho.has(k)) return true; const ps = pasos(), i = ps.findIndex(([x]) => x === k); return i >= 0 && ps.slice(0, i).every(([x]) => hecho.has(x)); };
   const faltan = () => pasos().filter(([k]) => !hecho.has(k) && k !== 'juego');
   let recienHecho = false;                          // al salir de un paso recién terminado, «Jugar» se abre solo: se ve el siguiente
   function hacer(k) {
@@ -814,19 +834,19 @@
     const hayJuego = !!(D.juego && D.juego.length), enZoom = zoomG >= 0, jugando = !!(J && J.activo), enFinal = abierto(finalEl);
     // «Jugar» abre los pasos en cadena (23-dic). Después del final la pista se calla en pantallas angostas: Jugar + Final
     const angosta = innerWidth < 520;
-    const e = { volver: enZoom, jugar: (hayJuego || pasos().length > 0) && !enZoom && !jugando,
-      final: vioFinal && !enZoom && !jugando,
-      pista: jugando ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? (angosta ? '' : 'Toca un mes') : 'Toca un mes para acercarte' };
+    const e = { volver: enZoom && !(BU && BU.hallada), jugar: (hayJuego || pasos().length > 0) && !enZoom && !jugando && !BU,
+      final: vioFinal && !enZoom && !jugando && !BU,
+      pista: jugando || (BU && !enZoom) ? '' : enZoom ? nombreMes(zoomG) : vioFinal ? (angosta ? '' : 'Toca un mes') : 'Toca un mes para acercarte' };
     const aplicar = () => {
       volverBtn.hidden = !e.volver; jugarBtn.hidden = !e.jugar;
       pista.hidden = !e.pista; alFinalBtn.hidden = !e.final; pista.textContent = e.pista;
       barra.classList.remove('cambia');
     };
     const firma = JSON.stringify(e), estaba = abierto(barra);
-    ver(barra, explorando && !enFinal && !TR && !HI);     // en el recorrido, arriba van sus controles; en el hilo, nada
+    ver(barra, explorando && !enFinal && !TR && !HI && !OR && !PA);     // en el recorrido, arriba van sus controles; en el hilo, nada
     ver(tourEl, !!TR);
     // las cifras de abajo no aparecen ENCIMA de una ficha que se está yendo: esperan a que se vaya
-    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl) || HI || TR || abierto(relojEl));
+    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl) || HI || TR || BU || OR || PA || abierto(relojEl));
     clearTimeout(tablero._tarde);
     if (conCifras() && !abierto(tablero) && ficha.classList.contains('sale') && !instante())
       tablero._tarde = setTimeout(() => ver(tablero, conCifras()), 420);
@@ -847,18 +867,19 @@
 
   function acercar(gi) {
     zoomG = gi; cerrarFicha(); irA(objetivo(gi));
+    if (BU && !BU.intentos && !BU.ayudas) diceF('¿Cuál será? Toca la que creas');
     botones();
     history.pushState({ zoom: gi }, '');
   }
 
   function alejar(desdeHistoria) {
     if (zoomG < 0) return;
-    zoomG = -1; cerrarFicha(); irA({ s: 1, x: 0, y: 0 });
+    zoomG = -1; cerrarFicha(); irA(base());
     botones();
     if (!desdeHistoria && history.state && history.state.zoom != null) history.back();
   }
   volverBtn.addEventListener('click', (e) => { e.stopPropagation(); alejar(false); });
-  addEventListener('popstate', () => { if (zoomG >= 0) alejar(true); });
+  addEventListener('popstate', () => { if (BU && BU.hallada) { siguientePista(); return; } if (zoomG >= 0) alejar(true); });
 
   function abrirFicha(d) {
     if (seleccion && seleccion !== d) { selVieja = seleccion; selViejaT = performance.now(); }
@@ -906,7 +927,9 @@
     lu.hidden = !!d.gu || !!col;
     lu.innerHTML = `${L.svg}<span>${d.f > hasta && !d.antes ? 'Esa noche habrá esta luna' : 'Esa noche, los dos tenían esta luna'}` +
       `<br><b>${L.nombre[0].toUpperCase()}${L.nombre.slice(1)}</b> · ${Math.round(L.luz * 100)} % iluminada</span>`;
-    ver(ficha, true);
+    fichaSigue.hidden = !(BU && BU.hallada);
+    if (!fichaSigue.hidden) fichaSigue.textContent = BU.k + 1 < D.buscar.length ? 'Siguiente pista ›' : 'Terminar ›';
+    ver(ficha, true); ficha.scrollTop = 0;
     // que la estrella no quede debajo de la ficha ni pegada al borde: el cielo se corre lo justo
     if (zoomG >= 0 && !d.antes) {
       const v = anim ? anim.a : vista, [px, py] = pos(d), x = px * v.s + v.x, y = py * v.s + v.y;
@@ -985,7 +1008,9 @@
     seleccion = null;
     if (corrida) irA(objetivo(zoomG), 750);     // el mes vuelve a su sitio
   }
-  $('#cerrarFicha').addEventListener('click', (e) => { e.stopPropagation(); cerrarFicha(); });
+  const fichaSigue = $('#fichaSigue');
+  $('#cerrarFicha').addEventListener('click', (e) => { e.stopPropagation(); if (BU && BU.hallada) siguientePista(); else cerrarFicha(); });
+  fichaSigue.addEventListener('click', (e) => { e.stopPropagation(); if (BU && BU.hallada) siguientePista(); });
   ficha.addEventListener('click', (e) => e.stopPropagation());
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -1134,7 +1159,7 @@
       b.disabled = !puede;
       const sub = k === 'juego' ? `${D.juego.length} preguntas de nuestras conversaciones` : s;
       b.innerHTML = `<b>${t}${listo ? ' <i>✓</i>' : puede ? '' : ' <em>🔒</em>'}</b><small>${sub}</small>`;
-      b.addEventListener('click', (e) => { e.stopPropagation(); if (!abiertoPaso(k)) return; ver(menuEl, false); ({ historia: recorrido, hilo, reloj: abrirReloj, juego: jugar })[k](); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (!abiertoPaso(k)) return; ver(menuEl, false); ({ historia: recorrido, hilo, reloj: abrirReloj, buscar, ordenar, palabras, juego: jugar })[k](); });
       cont.appendChild(b);
     }
     ver(menuEl, true);
@@ -1319,6 +1344,226 @@
   }
   $('#cerrarReloj').addEventListener('click', (e) => { e.stopPropagation(); cerrarReloj(); });
   relojEl.addEventListener('click', (e) => e.stopPropagation());
+
+  // ---------- F, G y H (él aprobó las listas el 23-dic): los tres usan el mismo panel de abajo, #reto ----------
+  const reto = $('#reto'), rTitulo = $('#retoTit'), rCuerpo = $('#retoCuerpo'), rSigue = $('#retoSigue');
+  let BU = null, OR = null, PA = null, buscarK = 0;      // buscarK: si sale a la mitad, vuelve a la pista en que iba
+  const HALO = {};
+  for (const [k, c] of [['oro', '255,224,138'], ['fuego', '255,176,110']]) {     // el halo ya dibujado: H enciende cientos a la vez
+    const l = document.createElement('canvas'); l.width = l.height = 64;
+    const x = l.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, `rgba(${c},.95)`); g.addColorStop(0.25, `rgba(${c},.5)`); g.addColorStop(1, `rgba(${c},0)`);
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64); HALO[k] = l;
+  }
+  const lejos = (d) => (d.antes ? 999 : Math.abs(d.i - BU.meta.i));                // días de distancia a la que busca
+  // cuánto se ve cada estrella (mm) y cuánto halo lleva (mk), según el juego que esté abierto; van de a poco
+  let habiaBrillo = false;
+  function brillos(dt, ya) {
+    const activo = enReto();
+    if (!activo && !habiaBrillo) return;
+    let queda = false;
+    for (const g of grupos) for (const d of g.dias) {
+      let mm = 1, mk = 0;
+      if (BU && !BU.hallada) {                       // F · las de cerca brillan más; suave al principio y más con cada intento
+        const l = lejos(d), c = 0.45 * Math.exp(-l / 45) + 0.55 * Math.exp(-l / 5), f = Math.min(1, 0.4 + 0.2 * BU.intentos);
+        mm = 0.45 + 0.55 * Math.min(1, c * 1.6); mk = d.f > hasta ? 0 : c * f * 0.75;
+      } else if (OR && OR.camino) mm = OR.camino.ds.includes(d) ? 1 : 0.3;
+      else if (PA && PA.p) { const n = PA.cada.get(d.i) || 0; mm = n ? 1 : 0.22; mk = n ? 0.25 + 0.6 * Math.log(1 + n) / Math.log(1 + PA.max) : 0; }
+      const m0 = d.mm == null ? 1 : d.mm, k0 = d.mk || 0;
+      d.mm = ya ? mm : hacia(m0, mm, dt, 320); d.mk = ya ? mk : hacia(k0, mk, dt, 320);
+      if (Math.abs(d.mm - 1) > 0.01 || d.mk > 0.01) queda = true;
+    }
+    habiaBrillo = activo || queda;
+  }
+  const enPantalla = (d) => { const [px, py] = pos(d); return [px * vista.s + vista.x, py * vista.s + vista.y]; };
+  function latido(d, ahora) {
+    const [x, y] = enPantalla(d), k = instante() ? 0.4 : (ahora / 1400) % 1;
+    ctx.strokeStyle = `rgba(255,236,170,${0.95 * (1 - k)})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 7 + 18 * k, 0, 6.2832); ctx.stroke();
+  }
+  function abrirReto(titulo, llenar, clase) {
+    rTitulo.textContent = titulo; reto.className = 'ficha reto ' + clase;
+    reto._gen = (reto._gen || 0) + 1; clearTimeout(reto._alto); reto.style.height = '';
+    llenar(); ver(reto, true);
+    if (zoomG >= 0) alejar(false); else irA(base());
+    botones();
+  }
+  function salirReto(k) {                            // k: el paso que terminó; sin k, se sale a la mitad
+    clearTimeout(rCuerpo._t); BU = OR = PA = null; ver(reto, false);
+    if (k) hacer(k);
+    if (zoomG >= 0) alejar(false); else { cerrarFicha(); irA(base()); }
+    botones(); mostrarSiguiente();
+  }
+  $('#cerrarReto').addEventListener('click', (e) => { e.stopPropagation(); salirReto(); });
+  reto.addEventListener('click', (e) => e.stopPropagation());
+  rSigue.addEventListener('click', (e) => { e.stopPropagation(); if (reto.classList.contains('vacia')) return; if (BU) ayudar(); else if (OR) revisarOrden(); else if (PA) salirReto('palabras'); });
+
+  // ---------- F · «Encuentra la estrella» ----------
+  function buscar() { cerrarFicha(); pistaNueva(buscarK < D.buscar.length ? buscarK : 0); }
+  function pistaNueva(k) {
+    buscarK = k; BU = { k, meta: porFecha.get(D.buscar[k].fecha), intentos: 0, ayudas: 0, senala: false, hallada: false };
+    abrirReto(`Encuentra la estrella · ${k + 1} de ${D.buscar.length}`, () => {
+      rCuerpo.innerHTML = `<p class="b-pista">${esc(D.buscar[k].pista)}</p><p class="b-dice">Toca un mes y busca su estrella</p>`;
+      rSigue.textContent = 'Ayúdame'; rSigue.className = 'siguiente suave'; rSigue.hidden = false;
+    }, 'buscar');
+  }
+  const diceF = (t) => { const el = rCuerpo.querySelector('.b-dice'); if (el) cambiarTexto(el, t); };
+  function probarEstrella(d) {
+    if (seleccion !== d) { selVieja = seleccion; selViejaT = selT = performance.now(); seleccion = d; }
+    if (d === BU.meta) {
+      BU.hallada = true; BU.senala = false; vib([25, 40, 25]); acorde();
+      ver(reto, false); abrirFicha(d); botones(); return;
+    }
+    BU.intentos++; grave();
+    const l = lejos(d);
+    diceF(`${larga(d.f)}: ${l <= 3 ? '¡te quemas! 🔥' : l <= 10 ? 'caliente' : l <= 35 ? 'tibio' : l <= 120 ? 'frío' : 'helado ❄️'}`);
+  }
+  function ayudar() {                                // 1.º dice el mes; 2.º la lleva y la estrella late: nunca se queda atascada
+    if (BU.hallada) return;
+    const g = BU.meta.g;
+    if (!BU.ayudas++) { diceF(`Está en ${nombreMes(g).toLowerCase()}`); rSigue.textContent = 'Muéstramela'; return; }
+    BU.senala = true; diceF('Es la que late: tócala');
+    if (zoomG < 0) acercar(g); else if (zoomG !== g) { zoomG = g; irA(objetivo(g)); botones(); }
+  }
+  function siguientePista() {
+    if (BU.k + 1 < D.buscar.length) { ver(ficha, false); pistaNueva(BU.k + 1); } else { buscarK = 0; salirReto('buscar'); }
+  }
+
+  // ---------- G · «Ordena la historia»: seis tarjetas que se arrastran ----------
+  function ordenar() {
+    const n = D.ordenar.length; let orden;
+    do { orden = [...Array(n).keys()].sort(() => Math.random() - 0.5); } while (orden.filter((v, i) => v === i).length > 1);
+    OR = { orden, fallos: 0, camino: null, bien: false };
+    abrirReto('Ordena la historia', () => {
+      rCuerpo.innerHTML = '<p class="b-dice">Arrastra cada una a su lugar: arriba, lo que pasó primero</p><ol class="o-lista"></ol>';
+      orden.forEach((v) => rCuerpo.lastChild.appendChild(tarjetaO(v)));
+      rSigue.textContent = 'Así fue'; rSigue.className = 'siguiente'; rSigue.hidden = false;
+    }, 'ordenar');
+  }
+  function tarjetaO(v) {
+    const li = document.createElement('li'); li.dataset.v = v;
+    li.innerHTML = `<i aria-hidden="true">⠿</i><span>${esc(D.ordenar[v].texto)}</span><small></small>`;
+    let y0 = 0, de = 0, a = 0, paso = 0, dedo = null;
+    li.addEventListener('pointerdown', (e) => {
+      if (!OR || OR.bien || rCuerpo.querySelector('.lleva') || e.button > 0) return;
+      const ls = [...li.parentNode.children];
+      de = a = ls.indexOf(li); y0 = e.clientY; dedo = e.pointerId;
+      paso = ls[1].offsetTop - ls[0].offsetTop;
+      ls.forEach((x) => x.classList.remove('si', 'no'));
+      li.classList.add('lleva'); try { li.setPointerCapture(dedo); } catch (er) { /* sin captura */ }
+      e.preventDefault();
+    });
+    li.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dedo) return;
+      const ls = [...li.parentNode.children];
+      const dy = Math.max(-de * paso, Math.min((ls.length - 1 - de) * paso, e.clientY - y0));
+      li.style.transform = `translateY(${dy}px) scale(1.02)`; a = de + Math.round(dy / paso);
+      ls.forEach((x, i) => { if (x !== li) x.style.transform = i > de && i <= a ? `translateY(${-paso}px)` : i < de && i >= a ? `translateY(${paso}px)` : ''; });
+    });
+    const suelta = (e) => {
+      if (e.pointerId !== dedo) return;
+      dedo = null;
+      const ol = li.parentNode; if (!ol) return;
+      const ls = [...ol.children];
+      // todas quedan donde ya se ven: se cambia el orden de verdad y se quitan los corrimientos sin animar; la suelta baja a su sitio
+      const yVe = li.getBoundingClientRect().top;
+      ol.classList.add('quieta'); ls.forEach((x) => { x.style.transform = ''; });
+      if (a !== de) ol.insertBefore(li, a > de ? ls[a].nextSibling : ls[a]);
+      const falta = yVe - li.getBoundingClientRect().top;
+      li.style.transform = `translateY(${falta}px)`; void ol.offsetWidth;
+      ol.classList.remove('quieta'); li.classList.remove('lleva'); li.style.transform = '';
+      if (OR) OR.orden = [...ol.children].map((x) => Number(x.dataset.v));
+    };
+    li.addEventListener('pointerup', suelta); li.addEventListener('pointercancel', suelta);
+    return li;
+  }
+  function revisarOrden() {
+    if (OR.camino) { salirReto('ordenar'); return; }
+    if (OR.bien) { verCamino(); return; }
+    if (rCuerpo.querySelector('.lleva')) return;
+    const ol = rCuerpo.querySelector('.o-lista');
+    if (OR.fallos >= 3) {                            // tres intentos: se le muestra el orden (tampoco aquí se queda atascada)
+      [...ol.children].sort((x, y) => x.dataset.v - y.dataset.v).forEach((x) => ol.appendChild(x));
+      OR.orden = [...OR.orden].sort((x, y) => x - y);
+    }
+    const ls = [...ol.children], van = ls.filter((x, i) => Number(x.dataset.v) === i).length, dice = rCuerpo.querySelector('.b-dice');
+    ls.forEach((x, i) => { const ok = Number(x.dataset.v) === i; x.classList.toggle('si', ok); x.classList.toggle('no', !ok); });
+    if (van < ls.length) {
+      OR.fallos++; grave();
+      cambiarTexto(dice, `${van === 0 ? 'Ninguna está' : van === 1 ? 'Una está' : `${van} están`} en su lugar`);
+      if (OR.fallos >= 3) rSigue.textContent = 'Ver cómo fue';
+      return;
+    }
+    const sola = OR.fallos < 3; OR.bien = true; ol.classList.add('lista');
+    if (sola) { vib([25, 40, 25]); acorde(); }
+    ls.forEach((x, i) => { x.lastChild.textContent = larga(D.ordenar[i].fecha); });
+    cambiarTexto(dice, sola ? '¡Así fue!' : 'Así fue'); rSigue.textContent = 'Ver el camino ›';
+  }
+  function verCamino() {
+    const ds = D.ordenar.map((o) => porFecha.get(o.fecha));
+    cambiarCaja(reto, () => {
+      if (!OR) return;
+      OR.camino = { ds, t0: performance.now() + (instante() ? -1e5 : 1300) };
+      rCuerpo.innerHTML = '<p class="b-pista">Del primer mensaje a «estoy enamorada de ti»</p>' +
+        `<p class="b-dice">${fmt(ds[ds.length - 1].i - ds[0].i)} días de camino</p>`;
+      rSigue.textContent = 'Seguir ›';
+      setTimeout(() => irA(base()), 0);              // ya con el alto nuevo del panel
+    });
+  }
+  function dibujarCamino() {
+    const { ds, t0 } = OR.camino, m = Math.max(0, Math.min((performance.now() - t0) / 1100, ds.length - 1));
+    const P = ds.map(enPantalla), hastaK = Math.floor(m);
+    const camino = new Path2D(); camino.moveTo(...P[0]);
+    for (let i = 1; i <= Math.min(hastaK + 1, ds.length - 1); i++) {
+      const e = i <= hastaK ? 1 : suave(m - hastaK), [x0, y0] = P[i - 1], [x1, y1] = P[i];
+      camino.lineTo(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e);
+    }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(255,224,138,.18)'; ctx.lineWidth = 7; ctx.stroke(camino);
+    ctx.strokeStyle = 'rgba(255,236,170,.9)'; ctx.lineWidth = 1.6; ctx.stroke(camino);
+    ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    P.forEach(([x, y], i) => {                       // el número de cada momento, al lado de su estrella
+      const a = Math.max(0, Math.min(1, (m - i) * 3 + 1)); if (a <= 0) return;
+      ctx.globalAlpha = a; ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(x + 13, y - 13, 9, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#1a1430'; ctx.fillText(i + 1, x + 13, y - 12.5);
+    });
+    ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
+  }
+
+  // ---------- H · «Nuestras palabras»: al tocar una, se encienden los días en que se dijo ----------
+  function palabras() {
+    PA = { p: null, cada: new Map(), max: 1, vistas: new Set() };
+    abrirReto('Nuestras palabras', () => {
+      rCuerpo.innerHTML = '<div class="p-ops"></div><div class="p-det"><p class="b-dice">Toca una y mira en el cielo los días en que la hemos dicho</p></div>';
+      D.palabras.forEach((p) => {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = p.t;
+        b.addEventListener('click', (e) => { e.stopPropagation(); encender(p, b); });
+        rCuerpo.firstChild.appendChild(b);
+      });
+      rSigue.className = 'siguiente'; rSigue.textContent = 'Seguir ›'; rSigue.hidden = !hecho.has('palabras');
+    }, 'palabras');
+  }
+  function encender(p, b) {
+    if (PA.p === p) return;
+    PA.p = p; PA.cada = new Map(p.dias); PA.max = Math.max(...p.dias.map((x) => x[1])); PA.vistas.add(p.t); tintineo(PA.vistas.size);
+    rCuerpo.querySelectorAll('.p-ops button').forEach((x) => x.classList.toggle('esta', x === b)); b.classList.add('vista');
+    const det = rCuerpo.querySelector('.p-det'), f = p.primera, gen = det._gen = (det._gen || 0) + 1;
+    const mas = p.S > p.I ? ['Sara', p.S, 'Isaac', p.I] : ['Isaac', p.I, 'Sara', p.S], faltanP = D.palabras.length - PA.vistas.size;
+    const poner = () => {
+      if (!PA || det._gen !== gen) return;
+      estirar(reto, () => {
+        det.innerHTML = `<p class="p-cifra"><b>${fmt(p.n)}</b> mensajes en <b>${fmt(p.dias.length)}</b> días</p>` +
+          `<p class="cifras">Quien más la dice: ${mas[0]}, ${fmt(mas[1])} · ${mas[2]}, ${fmt(mas[3])}</p>` +
+          `<blockquote class="frase">${f.texto ? `«${esc(f.texto)}»` : 'La primera vez'}<small>${f.texto ? 'La primera vez: ' : ''}${quien(f.quien)} · ${larga(f.fecha)} · ${f.hora}</small></blockquote>` +
+          (faltanP && !hecho.has('palabras') ? `<p class="b-dice">Te ${faltanP === 1 ? 'falta una' : `faltan ${faltanP}`}</p>` : '');
+        if (!faltanP) rSigue.hidden = false;
+        det.classList.remove('muda');
+      });
+      irA(base(), 700);
+    };
+    if (instante()) { poner(); return; }
+    det.classList.add('muda'); setTimeout(poner, 220);
+  }
 
   // ---------- el final: «el mismo cielo», las cifras, su mensaje y C · «Nuestras páginas» ----------
   function armarFinal() {
@@ -1622,7 +1867,8 @@
   finalEl.addEventListener('click', (e) => e.stopPropagation());
 
   lienzo.addEventListener('click', (ev) => {
-    if (!explorando || (J && J.activo) || HI) return;
+    if (!explorando || (J && J.activo) || HI || OR || PA) return;
+    if (BU && BU.hallada) { siguientePista(); return; }
     if (abierto(menuEl)) { ver(menuEl, false); return; }       // tocar el cielo cierra el menú o el reloj
     if (abierto(relojEl)) { cerrarReloj(); return; }
     const r = lienzo.getBoundingClientRect(), x = ev.clientX - r.left - par.x, y = ev.clientY - r.top - par.y;
@@ -1638,6 +1884,7 @@
       const [px, py] = pos(d), dd = Math.hypot(px * vista.s + vista.x - x, py * vista.s + vista.y - y);
       if (dd < md) { md = dd; mejor = d; }
     }
+    if (BU) { if (mejor && md < 30) probarEstrella(mejor); return; }
     if (mejor && md < 30) abrirFicha(mejor); else cerrarFicha();
   });
 
@@ -1648,10 +1895,11 @@
     preparar(datos);
     cielo.hidden = false; ver(entrada, false);   // la clave se desvanece encima del cielo (estilo.css)
     medir(); requestAnimationFrame(bucle);
-    window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, vista: () => ({ ...vista }), juego: () => J,
+    window.__cielo = { D, dias, grupos, porFecha, acercar, alejar, abrirFicha, jugar, vista: () => ({ ...vista }), juego: () => J,
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
       corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), musica: () => Musica.estado, musicaSaltar: (s) => Musica.saltar(s),
-      hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, espera: !!PL.espera, tocable: !!PL.tocable, puestos: PL.puestos, total: PL.total, listo: PL.listo }, tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
+      hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, espera: !!PL.espera, tocable: !!PL.tocable, puestos: PL.puestos, total: PL.total, listo: PL.listo }, reto: () => (BU ? { tipo: 'buscar', k: BU.k, meta: BU.meta.f, hallada: BU.hallada, ayudas: BU.ayudas } : OR ? { tipo: 'ordenar', camino: !!OR.camino, orden: OR.orden.slice() } : PA ? { tipo: 'palabras', t: PA.p && PA.p.t, vistas: PA.vistas.size } : null),
+      brillo: (d) => [d.mm, d.mk], tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
@@ -1660,7 +1908,7 @@
       if (gi >= 0) { acercar(gi); vista.s = objetivo(gi).s; Object.assign(vista, objetivo(gi)); anim = null; }
       if (q.get('dia') && porFecha.get(q.get('dia'))) abrirFicha(porFecha.get(q.get('dia')));
       if (q.has('collage') && D.collages) { abrirCollage(Number(q.get('collage')) || 0); if (q.has('cuadro')) cuadro(Number(q.get('cuadro'))); }   // foto
-      const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu }[q.get('rincon')];   // ?rincon=…: para la foto
+      const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu, buscar, ordenar, palabras }[q.get('rincon')];   // ?rincon=…: para la foto
       if (rin) rin();
       if (q.has('juego')) {         // ?juego=N: N rondas respondidas (la primera opción) para la foto
         jugar();
@@ -1677,6 +1925,7 @@
       }
       return;
     }
+    if (DEV && q.has('ya')) { visibleHasta = dias.length - 1; contar(dias[dias.findIndex((d) => d.f > hasta) - 1]); ver(tablero, true); explorar(); return; }
     // clave → el túnel (del más reciente al primero) → la primera estrella + el título → «pero antes de eso…» la estrella cero → se llena
     visibleHasta = -2;
     if (D.tunel) await tunel();
@@ -1707,5 +1956,6 @@
     llenar();
   }
 
+  // ?dev&auto&ya: directo a explorar, con todas las animaciones (para probar F, G y H sin esperar el túnel)
   if (DEV && q.has('auto')) { campo.value = '0'; form.requestSubmit(); }
 })();

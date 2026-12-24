@@ -428,3 +428,36 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .f-escribir textarea:focus { outline: none; border-color: #ffe08aaa; }
 .f-escribir .siguiente { margin-top: 10px; }
 .f-escribir .siguiente:disabled { opacity: .45; }
+
+/* con siete pasos en «Jugar» (23-dic): más juntos, para que quepan sin deslizar en 412×740 */
+.menu { max-height: calc(100vh - 84px); padding: 14px 16px; }
+.menu-ops { gap: 7px; }
+.menu-ops button { padding: 7px 14px; }
+
+/* ---------- F, G y H: el panel de los tres juegos ---------- */
+.reto { max-height: calc(100vh - 84px); padding: 14px 16px; background: #0d0f2ef2; }
+.reto .muda { opacity: 0; } .reto p, .reto .p-det { transition: opacity .3s ease; }
+.b-pista { margin: 4px 30px 4px 0; font-family: var(--serif); font-size: 19px; line-height: 1.35; }
+.b-dice { margin: 0; min-height: 1.4em; color: var(--suave); font-size: 14px; line-height: 1.4; }
+.siguiente.suave { background: transparent; border: 1px solid #ffe08a88; color: var(--oro); font-weight: 400; }
+.reto.buscar .siguiente { min-height: 44px; margin-top: 8px; }
+#fichaSigue { position: sticky; bottom: 0; box-shadow: 0 -6px 16px #0d0f2e; }
+.o-lista { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-auto-rows: 1fr; gap: 6px; }
+.o-lista li {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 12px; border-radius: 12px; border: 1px solid #ffffff2a;
+  background: #1b1d42; font-family: var(--serif); font-size: 16px; line-height: 1.25; cursor: grab; touch-action: none;
+  transition: transform .25s var(--curva), border-color .3s ease, background .3s ease;
+}
+.o-lista li i { font-style: normal; color: var(--suave); }
+.o-lista li small { margin-left: auto; font-family: var(--sans); font-size: 11.5px; color: var(--oro); text-align: right; }
+.o-lista li small:empty { display: none; }
+.o-lista li.lleva { transition: none; z-index: 2; position: relative; cursor: grabbing; border-color: var(--oro); background: #2a2c5c; box-shadow: 0 8px 24px #000a; }
+.o-lista li.si { border-color: #ffe08acc; background: #37335a; } .o-lista li.no { opacity: .72; }
+.o-lista.lista li { cursor: default; } .o-lista.lista li i { display: none; }
+.o-lista.quieta li { transition: none; }
+.p-ops { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
+.p-ops button { min-height: 44px; padding: 0 13px; border-radius: 22px; border: 1px solid #ffffff33; background: #ffffff0d; font-family: var(--serif); font-size: 16px; transition: background .3s ease, border-color .3s ease, color .3s ease; }
+.p-ops button.vista { border-color: #ffe08a77; }
+.p-ops button.esta { background: var(--oro); color: #1a1430; border-color: var(--oro); }
+.p-cifra { margin: 0 0 2px; font-size: 15px; } .p-cifra b { font-size: 19px; color: var(--oro); }
+.reto .frase { margin: 8px 0 6px; }
