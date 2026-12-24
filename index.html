@@ -56,6 +56,9 @@
     <button id="trSalir" type="button">Salir</button>
   </nav>
 
+  <!-- la ayuda: siempre a la vista en el cielo y en los juegos -->
+  <button id="ayudaBtn" class="ayuda-btn" type="button" aria-label="Ayuda" hidden>?</button>
+
   <section id="final" class="final" hidden aria-live="polite">
     <!-- 1 · «el mismo cielo» y las cifras -->
     <div id="fInicio" class="final-in">
@@ -78,6 +81,7 @@
       <nav class="f-nav">
         <button id="fAtras" type="button" aria-label="Anterior">‹</button>
         <span id="fNum"></span>
+        <button id="fAyuda" class="mini" type="button" aria-label="Ayuda">?</button>
         <button id="fAdelante" type="button" aria-label="Siguiente">›</button>
       </nav>
     </div>
@@ -125,6 +129,7 @@
     <blockquote id="fichaFrase" class="frase" hidden></blockquote>
     <p id="fichaCifras" class="cifras"></p>
     <p id="fichaLuna" class="luna" hidden></p>
+    <p id="fichaTip" class="ficha-tip" hidden></p>
     <button id="fichaSigue" class="siguiente" type="button" hidden></button>
   </article>
 
@@ -151,6 +156,22 @@
     <p id="retoTit" class="especial"></p>
     <div id="retoCuerpo"></div>
     <button id="retoSigue" class="siguiente" type="button"></button>
+  </article>
+
+  <!-- la guía de la primera vez y los tips sueltos: el mismo globo, abajo -->
+  <article id="guia" class="ficha guia" hidden aria-live="polite">
+    <p id="guiaTxt"></p>
+    <button id="guiaSi" class="g-si" type="button" hidden></button>
+    <button id="guiaNo" class="g-no" type="button" hidden></button>
+  </article>
+
+  <!-- el panel del «?» -->
+  <article id="ayuda" class="ficha ayuda-p" hidden role="dialog" aria-labelledby="ayudaTit">
+    <button id="cerrarAyuda" class="cerrar" type="button" aria-label="Cerrar">×</button>
+    <h2 id="ayudaTit"></h2>
+    <div id="ayudaCuerpo"></div>
+    <button id="ayudaOtra" class="siguiente suave" type="button" hidden></button>
+    <button id="ayudaIsaac" class="siguiente" type="button" hidden></button>
   </article>
 
   <!-- J · un collage en grande: cada cuadro se toca -->

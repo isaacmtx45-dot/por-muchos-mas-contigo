@@ -162,7 +162,7 @@
   const quien = (x) => (x === 'S' ? 'Sara' : 'Isaac');   // él pidió los nombres (4-dic): con «tú/yo» se confundía
 
   function preparar(datos) {
-    D = datos;
+    D = datos; leerVisto();
     // solo en la prueba local (?dev&rondas=N): repite las rondas hasta N, para ver el corazón con más preguntas
     if (DEV && Number(q.get('rondas')) > 0 && D.juego.length) {
       const n = Number(q.get('rondas')), j = D.juego;
@@ -320,7 +320,7 @@
   }
 
   function objetivo(gi) {
-    const g = grupos[gi], alto = H - 64 - (BU ? altoReto() + 12 : 40), rz = Math.min(W * 0.42, alto * 0.42);
+    const g = grupos[gi], alto = H - 64 - (BU ? altoReto() + 12 : GU ? 150 : 40), rz = Math.min(W * 0.42, alto * 0.42);
     const s = rz / g.r;
     return { s, x: W / 2 - g.cx * s, y: 64 + alto * 0.46 - g.cy * s };
   }
@@ -379,6 +379,7 @@
     }
     if (OR && OR.camino) dibujarCamino();          // G · el camino entre las seis
     const late = BU && BU.senala ? BU.meta : PA && PA.p ? porFecha.get(PA.p.primera.fecha) : null;
+    if (SE) dibujarSenal(ahora);                   // la ayuda señala un mes o una estrella
     if (late) latido(late, ahora);                 // F · la que se señala · H · la primera vez
     if (HI) dibujarHilo();                         // D · el hilo, encima de las estrellas que une
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -845,8 +846,9 @@
     const firma = JSON.stringify(e), estaba = abierto(barra);
     ver(barra, explorando && !enFinal && !TR && !HI && !OR && !PA);     // en el recorrido, arriba van sus controles; en el hilo, nada
     ver(tourEl, !!TR);
+    ver(ayudaBtn, explorando && !!D.ayuda && !enFinal && !TR && !HI);
     // las cifras de abajo no aparecen ENCIMA de una ficha que se está yendo: esperan a que se vaya
-    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl) || HI || TR || BU || OR || PA || abierto(relojEl));
+    const conCifras = () => !(zoomG >= 0 || (J && J.activo) || abierto(finalEl) || HI || TR || BU || OR || PA || abierto(relojEl) || (GU && GU.k !== 2) || TP || abierto(ayudaEl));
     clearTimeout(tablero._tarde);
     if (conCifras() && !abierto(tablero) && ficha.classList.contains('sale') && !instante())
       tablero._tarde = setTimeout(() => ver(tablero, conCifras()), 420);
@@ -860,13 +862,14 @@
   }
 
   function explorar() {
-    explorando = true;
+    explorando = true; ultimoToque = performance.now();
     cambiarTexto($('#fechaCorre'), `Desde el ${larga(dias[0].f)}`);
-    botones();
+    if (D.ayuda && !vi.g && (!instante() || q.has('guia'))) guiar(0); else botones();
   }
 
   function acercar(gi) {
-    zoomG = gi; cerrarFicha(); irA(objetivo(gi));
+    zoomG = gi; cerrarFicha(); verMes(gi); if (GU && GU.k === 0) guiar(1);
+    irA(objetivo(gi));
     if (BU && !BU.intentos && !BU.ayudas) diceF('¿Cuál será? Toca la que creas');
     botones();
     history.pushState({ zoom: gi }, '');
@@ -875,6 +878,7 @@
   function alejar(desdeHistoria) {
     if (zoomG < 0) return;
     zoomG = -1; cerrarFicha(); irA(base());
+    if (GU && GU.k === 1) guiar(0);
     botones();
     if (!desdeHistoria && history.state && history.state.zoom != null) history.back();
   }
@@ -888,6 +892,8 @@
     cambiarCaja(ficha, () => llenarFicha(d));
   }
   function llenarFicha(d) {
+    verDia(d); if (GU && (GU.k === 1 || GU.k === 3)) guiar(2);
+    fichaTip.hidden = !(GU && GU.k === 2); fichaTip.textContent = GU ? D.ayuda.guia[2] : '';
     const esp = d.esp || [];
     const ftit = $('#fichaEspecial');
     ftit.hidden = !esp.length && !d.llega;
@@ -1006,9 +1012,10 @@
     ver(ficha, false);
     if (seleccion) { selVieja = seleccion; selViejaT = performance.now(); }
     seleccion = null;
+    if (GU && GU.k === 2) guiar(3);
     if (corrida) irA(objetivo(zoomG), 750);     // el mes vuelve a su sitio
   }
-  const fichaSigue = $('#fichaSigue');
+  const fichaSigue = $('#fichaSigue'), fichaTip = $('#fichaTip');
   $('#cerrarFicha').addEventListener('click', (e) => { e.stopPropagation(); if (BU && BU.hallada) siguientePista(); else cerrarFicha(); });
   fichaSigue.addEventListener('click', (e) => { e.stopPropagation(); if (BU && BU.hallada) siguientePista(); });
   ficha.addEventListener('click', (e) => e.stopPropagation());
@@ -1072,6 +1079,7 @@
   }
 
   function jugar() {
+    terminarGuia(); quitarTip();
     ver(menuEl, false); cerrarReloj(); if (TR) salirRecorrido();
     alejar(false); cerrarFicha();
     J = { k: 0, puntos: [], aciertos: 0, activo: true, terminado: false };
@@ -1143,7 +1151,7 @@
   const menuEl = $('#menu'), relojEl = $('#reloj'), tourEl = $('#recorrido');
   let HI = null, TR = null;                          // D · el hilo que se está dibujando · E · el recorrido en curso
   function abrirMenu() {
-    cerrarFicha(); cerrarReloj();
+    cerrarFicha(); cerrarReloj(); terminarGuia(); quitarTip();
     const ops = pasos(), cont = $("#menuOps"), n = faltan().length; cont.innerHTML = "";
     if (n) {                                         // mientras quede algo cerrado, dice cómo se abre
       const nota = document.createElement('p'); nota.className = 'menu-nota';
@@ -1604,7 +1612,7 @@
   const colEl = $('#collage');
   let colK = 0;
   function abrirCollage(k) {
-    colK = k;
+    colK = k; if (!vi.c.includes(k)) { vi.c.push(k); guardarVisto(); }
     const p = D.collages.partes[k], img = $('#cImg');
     img.src = p.img; img.style.aspectRatio = `${p.ancho} / ${p.alto}`;
     $('#cTit').textContent = p.quien === 'I' ? 'Cómo la ve Isaac' : 'Cómo lo ve Sara';
@@ -1655,6 +1663,7 @@
   }
 
   function irAlFinal() {
+    terminarGuia(); quitarTip();
     alejar(false); cerrarFicha(); armarFinal();
     ver(finalEl, true); vioFinal = true; botones();
     mostrarParte('fInicio');
@@ -1867,6 +1876,8 @@
   finalEl.addEventListener('click', (e) => e.stopPropagation());
 
   lienzo.addEventListener('click', (ev) => {
+    if (abierto(ayudaEl)) { cerrarAyuda(); return; }
+    SE = null;
     if (!explorando || (J && J.activo) || HI || OR || PA) return;
     if (BU && BU.hallada) { siguientePista(); return; }
     if (abierto(menuEl)) { ver(menuEl, false); return; }       // tocar el cielo cierra el menú o el reloj
@@ -1890,6 +1901,144 @@
 
   addEventListener('resize', () => { if (grupos.length) medir(); });
 
+  // ---------- la ayuda para ella (él, 23-dic, chat 25): la guía de la primera vez, el «?», lo que le falta por ver y los tips.
+  // Los textos viven en preparar.py (AYUDA). Lo que ya vio se recuerda en este teléfono. ----------
+  const VISTO = 'pmmc-visto';
+  let vi = { m: [], e: [], c: [], a: 0, g: 0, t: [] };    // meses, días especiales, collages, una apagada, la guía, tips dichos
+  let GU = null, TP = null, SE = null, ultimoToque = 0, ultimoTip = 0;     // la guía en curso, el tip a la vista, lo que se señala
+  const ayudaBtn = $('#ayudaBtn'), ayudaEl = $('#ayuda'), guiaEl = $('#guia'), guiaSi = $('#guiaSi'), guiaNo = $('#guiaNo');
+  function leerVisto() { try { vi = { ...vi, ...JSON.parse(localStorage.getItem(VISTO) || '{}') }; } catch (er) { /* desde cero */ } }
+  function guardarVisto() { try { localStorage.setItem(VISTO, JSON.stringify(vi)); } catch (er) { /* sin almacenamiento */ } }
+  function verMes(gi) { const c = grupos[gi].clave; if (c !== 'antes' && !vi.m.includes(c)) { vi.m.push(c); guardarVisto(); } }
+  function verDia(d) {
+    if (d.esp && !vi.e.includes(d.f)) { vi.e.push(d.f); guardarVisto(); }
+    if (!d.n && !d.antes && !d.llega && !vi.a) { vi.a = 1; guardarVisto(); }
+  }
+  // lo que hay por ver, solo hasta el último día con mensajes
+  const PORVER = {
+    mes: () => grupos.filter((g) => g.clave !== 'antes' && g.dias.length && g.dias[0].f <= hasta).map((g) => [g, vi.m.includes(g.clave)]),
+    especial: () => [...grupos[0].dias, ...dias].filter((d) => d.esp && (d.antes || d.f <= hasta)).map((d) => [d, vi.e.includes(d.f)]),
+    pagina: () => dias.filter((d) => d.gu && d.f <= hasta).map((d) => [d, vi.e.includes(d.f)]),
+    collage: () => (D.collages ? D.collages.partes.map((p, k) => [porFecha.get(D.collages.fecha), vi.c.includes(k)]) : []),
+    apagada: () => { const d = dias.find((x) => !x.n && !x.esp && x.f <= hasta); return d ? [[d, !!vi.a]] : []; },
+  };
+  const loSiguiente = (k) => { const l = PORVER[k](); return (l.find(([, ya]) => !ya) || l[0] || [])[0]; };
+
+  // señalar: el cielo va hasta allá y el mes o la estrella late hasta que ella toque
+  function dibujarSenal(ahora) {
+    if (ahora - SE.t0 > 20000) { SE = null; return; }
+    if (SE.d) { latido(SE.d, ahora); return; }
+    const g = SE.g, k = instante() ? 0.4 : (ahora / 1600) % 1, x = g.cx * vista.s + vista.x, y = g.cy * vista.s + vista.y;
+    ctx.strokeStyle = `rgba(255,236,170,${0.9 * (1 - k)})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, g.r * vista.s * (0.85 + 0.45 * k), 0, 6.2832); ctx.stroke();
+  }
+  function senalarDia(d) {
+    if (!d) return;
+    cerrarFicha();
+    if (zoomG < 0) acercar(d.g); else if (zoomG !== d.g) { zoomG = d.g; verMes(d.g); irA(objetivo(d.g)); botones(); }
+    SE = { d, t0: performance.now() };
+  }
+  function mostrar(k) {
+    cerrarAyuda(); quitarTip();
+    if (k === 'jugar') { alejar(false); abrirMenu(); return; }
+    if (k === 'mes') { const g = loSiguiente('mes'); alejar(false); cerrarFicha(); SE = { g, t0: performance.now() }; return; }
+    if (k === 'estrella') {                              // una con frase, del mes en que está o del último
+      const g = zoomG >= 0 ? grupos[zoomG] : grupos[dias.find((d) => d.f === hasta).g];
+      senalarDia(g.dias.find((d) => d.n && !d.esp && D.frase_del_dia[d.f]) || g.dias.find((d) => d.n) || g.dias[0]); return;
+    }
+    senalarDia(loSiguiente(k));
+  }
+
+  // el panel del «?»: en el cielo, todo; en un juego o en la carta, lo de ese lugar
+  function abrirAyuda() {
+    const A = D.ayuda, cont = $('#ayudaCuerpo'), donde = abierto(finalEl) ? 'carta' : J && J.activo ? 'juego' : BU ? 'buscar' : OR ? 'ordenar' : PA ? 'palabras' : '';
+    terminarGuia(); quitarTip(); SE = null;
+    if (!donde) { ver(menuEl, false); cerrarReloj(); cerrarFicha(); }
+    const L = donde && A.lugares[donde];
+    $('#ayudaTit').textContent = L ? L[0] : A.titulo;
+    if (L) cont.innerHTML = L.slice(1).map((x) => `<p class="a-lugar">${esc(x)}</p>`).join('');
+    else {
+      const ks = Object.keys(A.cuentas).filter((k) => PORVER[k]().length);
+      cont.innerHTML = `<p class="a-sub">${esc(A.falta)}</p><div class="a-falta">` + ks.map((k) => {
+        const l = PORVER[k](), n = l.filter(([, ya]) => ya).length, listo = n === l.length;
+        return `<button type="button" data-k="${k}"${listo ? ' class="hecho"' : ''}><span>${esc(A.cuentas[k])}</span><b>${listo ? '✓' : `${n} de ${l.length}`}</b></button>`;
+      }).join('') + '</div><ul class="a-lineas">' + A.lineas.map((x) => `<li><div><b>${esc(x.t)}</b><small>${esc(x.s)}</small></div>` +
+        (x.k ? `<button type="button" data-k="${x.k}">Muéstrame</button>` : '') + '</li>').join('') + '</ul>';
+      cont.querySelectorAll('button').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); mostrar(b.dataset.k); }));
+    }
+    const p = $('#ayudaIsaac'), o = $('#ayudaOtra');
+    p.hidden = !(D.escribir && D.escribir.numero); p.textContent = A.preguntar + ' ›';
+    o.hidden = !!donde; o.textContent = A.otra;
+    ver(ayudaEl, true); ayudaEl.scrollTop = 0; botones();
+  }
+  function cerrarAyuda() { if (!abierto(ayudaEl)) return; ver(ayudaEl, false); botones(); }
+  ayudaBtn.addEventListener('click', (e) => { e.stopPropagation(); if (abierto(ayudaEl)) cerrarAyuda(); else abrirAyuda(); });
+  $('#fAyuda').addEventListener('click', (e) => { e.stopPropagation(); if (D.ayuda) abrirAyuda(); });
+  $('#cerrarAyuda').addEventListener('click', (e) => { e.stopPropagation(); cerrarAyuda(); });
+  ayudaEl.addEventListener('click', (e) => e.stopPropagation());
+  $('#ayudaOtra').addEventListener('click', (e) => { e.stopPropagation(); cerrarAyuda(); alejar(false); guiar(0); });
+  $('#ayudaIsaac').addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.open(`https://wa.me/${D.escribir.numero}?text=${encodeURIComponent(D.ayuda.mensaje)}`, '_blank', 'noopener');
+  });
+
+  // la guía de la primera vez: avanza cuando ELLA lo hace (toca un mes → toca una estrella → la cierra), no leyendo
+  function guiar(k) {
+    const nueva = !GU || GU.k !== k; GU = { k };
+    if (!nueva) return;
+    if (k === 2) ver(guiaEl, false);                     // ese paso va escrito dentro de la ficha
+    else globoGuia(D.ayuda.guia[k], k === 3 ? 'Listo' : '', k === 3 ? '' : 'Saltar');
+    botones();
+  }
+  function terminarGuia() {
+    if (!GU) return;
+    GU = null; vi.g = 1; guardarVisto(); ultimoToque = performance.now();
+    ver(guiaEl, false); fichaTip.hidden = true;
+    if (zoomG >= 0 && !abierto(ficha)) irA(objetivo(zoomG), 600);
+    botones();
+  }
+  function globoGuia(txt, si, no) {
+    const poner = () => { $('#guiaTxt').textContent = txt; guiaSi.hidden = !si; guiaSi.textContent = si; guiaNo.hidden = !no; guiaNo.textContent = no; };
+    if (abierto(guiaEl)) cambiarCaja(guiaEl, poner); else { guiaEl.classList.remove('vacia', 'otra'); guiaEl.style.height = ''; poner(); ver(guiaEl, true); }
+  }
+  guiaEl.addEventListener('click', (e) => e.stopPropagation());
+  guiaSi.addEventListener('click', (e) => { e.stopPropagation(); if (TP) { const d = TP.d, k = TP.k; quitarTip(); if (d) senalarDia(d); else mostrar(k); } else terminarGuia(); });
+  guiaNo.addEventListener('click', (e) => { e.stopPropagation(); if (TP) quitarTip(); else terminarGuia(); });
+
+  // un tip, si lleva un rato quieta en el cielo: solo de lo que NO ha visto, y cada uno una sola vez
+  function buscarTip() {
+    const T_ = D.ayuda.tips, falta = (k) => PORVER[k]().filter(([, ya]) => !ya).map(([x]) => x), l = [];
+    const pags = falta('pagina').reverse().filter((d) => T_[d.f]).map((d) => ({ id: d.f, d, txt: T_[d.f] }));
+    if (pags.length) l.push(pags.shift());
+    if (falta('apagada').length) l.push({ id: 'apagada', k: 'apagada', txt: T_.apagada });
+    if (falta('collage').length) l.push({ id: 'collage', k: 'collage', txt: T_.collage });
+    l.push(...pags);
+    if (falta('mes').length) l.push({ id: 'mes', k: 'mes', txt: T_.mes });
+    l.push(...falta('especial').filter((d) => !d.gu).map((d) => ({ id: d.f, d, txt: T_.especial.replace('{titulo}', d.esp[0].titulo) })));
+    return l.find((x) => !vi.t.includes(x.id));
+  }
+  const enCalma = () => explorando && D.ayuda && vi.g && !GU && !TP && !SE && !(J && J.activo) && !BU && !OR && !PA && !HI && !TR && !document.hidden &&
+    ![menuEl, relojEl, ficha, ayudaEl, finalEl, colEl].some(abierto);
+  function darTip() {
+    const t = buscarTip(); if (!t) return;
+    TP = t; vi.t.push(t.id); guardarVisto();
+    globoGuia(t.txt, 'Ver ›', '×'); botones();
+    t.reloj = setTimeout(quitarTip, 14000);
+  }
+  function quitarTip() {
+    if (!TP) return;
+    clearTimeout(TP.reloj); TP = null; ultimoTip = performance.now();
+    ver(guiaEl, false); botones();
+  }
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => {
+    ultimoToque = performance.now();
+    if (TP && !guiaEl.contains(e.target)) quitarTip();
+  }, { capture: true, passive: true });
+  setInterval(() => {
+    const t = performance.now();
+    if (D && !instante() && t - ultimoToque > 15000 && (!ultimoTip || t - ultimoTip > 45000) && enCalma()) darTip();
+  }, 1000);
+
   // ---------- empezar ----------
   async function empezar(datos) {
     preparar(datos);
@@ -1899,7 +2048,8 @@
       estado: () => ({ llenando, explorando, zoomG, visibleHasta, vioFinal }), tunel: () => estadisticas,
       corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), musica: () => Musica.estado, musicaSaltar: (s) => Musica.saltar(s),
       hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, espera: !!PL.espera, tocable: !!PL.tocable, puestos: PL.puestos, total: PL.total, listo: PL.listo }, reto: () => (BU ? { tipo: 'buscar', k: BU.k, meta: BU.meta.f, hallada: BU.hallada, ayudas: BU.ayudas } : OR ? { tipo: 'ordenar', camino: !!OR.camino, orden: OR.orden.slice() } : PA ? { tipo: 'palabras', t: PA.p && PA.p.t, vistas: PA.vistas.size } : null),
-      brillo: (d) => [d.mm, d.mk], tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
+      ayuda: () => ({ guia: GU && GU.k, tip: TP && TP.id, senal: SE && (SE.d ? SE.d.f : SE.g.clave), visto: JSON.parse(JSON.stringify(vi)) }), quieta: (ms) => { ultimoToque = performance.now() - ms; ultimoTip = 0; },     // el arnés, sin esperar 15 s
+      reto_: { buscar, ordenar, palabras }, brillo: (d) => [d.mm, d.mk], tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
@@ -1908,7 +2058,7 @@
       if (gi >= 0) { acercar(gi); vista.s = objetivo(gi).s; Object.assign(vista, objetivo(gi)); anim = null; }
       if (q.get('dia') && porFecha.get(q.get('dia'))) abrirFicha(porFecha.get(q.get('dia')));
       if (q.has('collage') && D.collages) { abrirCollage(Number(q.get('collage')) || 0); if (q.has('cuadro')) cuadro(Number(q.get('cuadro'))); }   // foto
-      const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu, buscar, ordenar, palabras }[q.get('rincon')];   // ?rincon=…: para la foto
+      const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu, buscar, ordenar, palabras, ayuda: abrirAyuda, tip: darTip }[q.get('rincon')];   // ?rincon=…: para la foto
       if (rin) rin();
       if (q.has('juego')) {         // ?juego=N: N rondas respondidas (la primera opción) para la foto
         jugar();
