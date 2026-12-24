@@ -45,15 +45,23 @@
   const ficha = $('#ficha');
 
   // ---------- la clave ----------
-  const bin = DEV ? null : fetch('datos/h.bin', { cache: 'no-store' }).then((r) => {
-    if (!r.ok) throw new Error('datos ' + r.status);
-    return r.arrayBuffer();
-  });
-  if (bin) bin.catch(() => {});
+  // Si la señal falla un momento (en su A05s, al cambiar de wifi, 23-dic), se reintenta solo; y al volver a tocar «Abrir» se baja
+  // otra vez: antes se quedaba con la descarga fallida y «vuelve a intentar» no servía hasta recargar.
+  async function bajar(url, opciones) {
+    for (let k = 0; ; k++) {
+      try {
+        const r = await fetch(url, opciones);
+        if (!r.ok) throw new Error(url + ' ' + r.status);
+        return await r.arrayBuffer();
+      } catch (e) { if (k >= 3) throw e; await espera(600 * (k + 1)); }
+    }
+  }
+  const pedir = (url, opciones) => { const p = bajar(url, opciones); p.catch(() => {}); return p; };
+  let bin = DEV ? null : pedir('datos/h.bin', { cache: 'no-store' });
 
   async function descifrar(clave) {
     if (DEV) return (await fetch('datos/dev.json', { cache: 'no-store' })).json();
-    const buf = new Uint8Array(await bin);
+    const buf = new Uint8Array(await bin.catch(() => (bin = pedir('datos/h.bin', { cache: 'no-store' }))));
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
     const llave = await crypto.subtle.deriveKey(
       { name: 'PBKDF2', salt: buf.slice(0, 16), iterations: 310000, hash: 'SHA-256' },
@@ -69,15 +77,14 @@
   // dos <audio> que se turnan con un fundido cruzado de 5 s (el que él eligió para Navidad). Escribir la clave es el toque que
   // Chrome exige para que suene; si aun así no dejara, arranca con el siguiente toque en cualquier parte.
   const C_BIN = DEV ? 'datos/dev.mp3' : 'datos/c.bin';
-  const cBin = fetch(C_BIN).then((r) => { if (!r.ok) throw new Error('canción ' + r.status); return r.arrayBuffer(); });
-  cBin.catch(() => {});
+  const cBin = pedir(C_BIN);
   const Musica = (() => {
     const FUNDIDO = 5, ENTRADA = 7, VOL = 1;
     let els = [], actual = 0, cruzando = false, quiere = false, sonando = false, entra = 0, entro = false, reloj = 0, dormida = false, abriendo = null, falla = '';
     const curva = (p) => p * p;                           // la entrada arranca despacito (el oído no oye lineal)
     function abrir(clave) {                            // con la clave recién escrita; no espera a nadie
       if (!abriendo) abriendo = (async () => {
-        const buf = new Uint8Array(await cBin);
+        const buf = new Uint8Array(await cBin.catch(() => pedir(C_BIN)));
         let datos = buf;
         if (!DEV) {
           const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
@@ -853,9 +860,9 @@
     if (conCifras() && !abierto(tablero) && ficha.classList.contains('sale') && !instante())
       tablero._tarde = setTimeout(() => ver(tablero, conCifras()), 420);
     else ver(tablero, conCifras());
+    if (!estaba || instante()) { clearTimeout(barraReloj); aplicar(); barra._firma = firma; return; }
+    if (barra._firma === firma) return;              // ya está así, o ya va para allá: no se cancela (23-dic: la guía llama dos veces seguidas)
     clearTimeout(barraReloj);
-    if (!estaba || instante()) { aplicar(); barra._firma = firma; return; }
-    if (barra._firma === firma) { barra.classList.remove('cambia'); return; }
     barra._firma = firma;
     barra.classList.add('cambia');
     barraReloj = setTimeout(aplicar, 280);
