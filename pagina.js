@@ -917,7 +917,7 @@
     $('#fichaFecha').textContent = larga(d.f);
     const conCita = esp.find((e) => e.cita), cita = $('#fichaCita');
     cita.hidden = !conCita;
-    if (conCita) cita.innerHTML = `«${esc(conCita.cita.texto)}»<small>${quien(conCita.cita.quien)}, ${hb(conCita.cita.hora.slice(11))}</small>`;
+    if (conCita) cita.innerHTML = `«${esc(conCita.cita.texto)}»<small>${quien(conCita.cita.quien)}, ${conCita.cita.hora.slice(0, 10) === d.f ? '' : larga(conCita.cita.hora.slice(0, 10)) + ', '}${hb(conCita.cita.hora.slice(11))}</small>`;
     const gEl = $('#fichaGuino');
     gEl.hidden = !d.gu;
     if (d.gu) { gEl.className = 'guino g-' + d.gu.tipo; gEl.innerHTML = guino(d.gu); }
@@ -954,7 +954,7 @@
     if (!fichaSigue.hidden) fichaSigue.textContent = BU.k + 1 < D.buscar.length ? 'Siguiente pista ›' : 'Terminar ›';
     ver(ficha, true); ficha.scrollTop = 0;
     // que la estrella no quede debajo de la ficha ni pegada al borde: el cielo se corre lo justo
-    if (zoomG >= 0 && !d.antes) {
+    if (zoomG >= 0) {
       const v = anim ? anim.a : vista, [px, py] = pos(d), x = px * v.s + v.x, y = py * v.s + v.y;
       const tope = ficha.getBoundingClientRect().top - 56;
       const dy = y > tope ? tope - y : 0, dx = x < 56 ? 56 - x : x > W - 56 ? W - 56 - x : 0;
