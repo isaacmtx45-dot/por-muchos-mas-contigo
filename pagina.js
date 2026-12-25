@@ -14,6 +14,8 @@
   const COLOR = { ig: [255, 126, 182], wa: [94, 230, 160], tt: [111, 214, 255] };
   const RED = { ig: 'Instagram', wa: 'WhatsApp', tt: 'TikTok' };
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  // todas las horas se leen igual, «10:26 p. m.» (unas venían del chat como «22:26»)
+  const hb = (h) => (/^\d{1,2}:\d{2}$/.test(h) ? `${h.split(':')[0] % 12 || 12}:${h.split(':')[1]} ${h.split(':')[0] < 12 ? 'a. m.' : 'p. m.'}` : h);
 
   // ---------- que todo se mueva suave (él, 4-dic: «está un poco robótica… quiero que todos los movimientos sean suaves») ----------
   // Nada aparece ni se va de golpe: lo que se muestra entra con una animación de CSS y lo que se va se desvanece antes de
@@ -827,6 +829,14 @@
     hecho.add(k); recienHecho = k !== 'juego';
     try { localStorage.setItem(LLAVE_HECHO, JSON.stringify([...hecho])); } catch (er) { /* sin almacenamiento: vale por esta visita */ }
   }
+  // Lo avanzado en las preguntas y en la carta también se recuerda en este teléfono (25-dic): si sale a la mitad, sigue donde
+  // iba, sin contestar todo otra vez. En las fotos de prueba (?saltar) no se guarda ni se lee nada.
+  const recordar = !q.has('saltar');
+  const leer = (k) => { try { return recordar ? JSON.parse(localStorage.getItem(k) || 'null') : null; } catch (er) { return null; } };
+  const guardar = (k, v) => { try { if (recordar) { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } } catch (er) { /* sin almacenamiento */ } };
+  const LLAVE_JUEGO = 'pmmc-juego', LLAVE_HOJA = 'pmmc-hoja';
+  // la lista de preguntas puede cambiar: lo guardado solo vale para la misma lista
+  const firmaJuego = () => { let h = 7; for (const c of D.juego.map((r) => r.texto).join('|')) h = (Math.imul(h, 31) + c.codePointAt(0)) | 0; return `${D.juego.length}.${h}`; };
   function mostrarSiguiente() { if (recienHecho) { recienHecho = false; if (!vioFinal || faltan().length) abrirMenu(); } }
   const alFinalBtn = $('#alFinal'), finalEl = $('#final');
 
@@ -870,6 +880,8 @@
 
   function explorar() {
     explorando = true; ultimoToque = performance.now();
+    if (recordar && hecho.has('juego')) vioFinal = true;      // ya llegó al final antes: «Final ✦» sigue ahí
+    puerta(); setInterval(puerta, 250);
     cambiarTexto($('#fechaCorre'), `Desde el ${larga(dias[0].f)}`);
     if (D.ayuda && !vi.g && (!instante() || q.has('guia'))) guiar(0); else botones();
   }
@@ -879,18 +891,15 @@
     irA(objetivo(gi));
     if (BU && !BU.intentos && !BU.ayudas) diceF('¿Cuál será? Toca la que creas');
     botones();
-    history.pushState({ zoom: gi }, '');
   }
 
-  function alejar(desdeHistoria) {
+  function alejar() {
     if (zoomG < 0) return;
     zoomG = -1; cerrarFicha(); irA(base());
     if (GU && GU.k === 1) guiar(0);
     botones();
-    if (!desdeHistoria && history.state && history.state.zoom != null) history.back();
   }
-  volverBtn.addEventListener('click', (e) => { e.stopPropagation(); alejar(false); });
-  addEventListener('popstate', () => { if (BU && BU.hallada) { siguientePista(); return; } if (zoomG >= 0) alejar(true); });
+  volverBtn.addEventListener('click', (e) => { e.stopPropagation(); alejar(); });
 
   function abrirFicha(d) {
     if (seleccion && seleccion !== d) { selVieja = seleccion; selViejaT = performance.now(); }
@@ -908,7 +917,7 @@
     $('#fichaFecha').textContent = larga(d.f);
     const conCita = esp.find((e) => e.cita), cita = $('#fichaCita');
     cita.hidden = !conCita;
-    if (conCita) cita.innerHTML = `«${esc(conCita.cita.texto)}»<small>${quien(conCita.cita.quien)}, ${conCita.cita.hora.slice(11)}</small>`;
+    if (conCita) cita.innerHTML = `«${esc(conCita.cita.texto)}»<small>${quien(conCita.cita.quien)}, ${hb(conCita.cita.hora.slice(11))}</small>`;
     const gEl = $('#fichaGuino');
     gEl.hidden = !d.gu;
     if (d.gu) { gEl.className = 'guino g-' + d.gu.tipo; gEl.innerHTML = guino(d.gu); }
@@ -923,12 +932,13 @@
     const fr = D.frase_del_dia[d.f], frase = $('#fichaFrase');
     const mostrar = fr && !d.gu && !col && !(conCita && fr.texto.includes(conCita.cita.texto));
     frase.hidden = !mostrar;
-    if (mostrar) frase.innerHTML = `«${esc(fr.texto)}»<small>${quien(fr.quien)} · ${fr.hora}${fr.red ? ' · ' + RED[fr.red] : ''}</small>`;
+    if (mostrar) frase.innerHTML = `«${esc(fr.texto)}»<small>${quien(fr.quien)} · ${hb(fr.hora)}${fr.red ? ' · ' + RED[fr.red] : ''}</small>`;
     const cif = $('#fichaCifras');
     if (d.antes) cif.textContent = 'Antes de que habláramos por aquí';
     else if (d.llega) cif.textContent = faltan9(d.f);
     else if (d.tibia) cif.textContent = 'Este día todavía no llega… ✨';
     else if (d.f > hasta) cif.textContent = 'Este día todavía no llega';
+    else if (!d.n && (D.llamadas || []).includes(d.f)) cif.textContent = 'Ese día hablamos por llamada';
     else if (!d.n) cif.textContent = 'Ese día no hablamos, pero el cielo era el mismo';
     else {
       const partes = ['ig', 'wa', 'tt'].filter((r) => d[r]).map((r) => `<span class="${r}">${RED[r]} ${fmt(d[r])}</span>`);
@@ -982,7 +992,7 @@
   }
   // A · el guiño de cada página: un pedacito de cada una, con lo que ella dijo ese día
   function guino(g) {
-    const citas = (ls) => `<blockquote class="cita">«${ls.map((l) => esc(l.texto)).join(' / ')}»<small>${quien(ls[0].quien)}, ${ls[0].hora}</small></blockquote>`;
+    const citas = (ls) => (!ls.length ? '' : `<blockquote class="cita">«${ls.map((l) => esc(l.texto)).join(' / ')}»<small>${quien(ls[0].quien)}, ${ls[0].hora}</small></blockquote>`) + (g.nota ? `<p class="g-pie">${esc(g.nota)}</p>` : '');
     const abrir = `<a class="g-abrir" href="${esc(g.url)}" target="_blank" rel="noopener">Volver a abrirla ›</a>`;
     if (g.tipo === 'flor') {
       const p = Array.from({ length: 8 }, (_, k) => `<g transform="rotate(${k * 45})"><ellipse cx="0" cy="-22" rx="9" ry="15" style="--k:${k}"/></g>`).join('');
@@ -1088,10 +1098,11 @@
   function jugar() {
     terminarGuia(); quitarTip();
     ver(menuEl, false); cerrarReloj(); if (TR) salirRecorrido();
-    alejar(false); cerrarFicha();
-    J = { k: 0, puntos: [], aciertos: 0, activo: true, terminado: false };
+    alejar(); cerrarFicha();
+    const g = leer(LLAVE_JUEGO), van = g && g.f === firmaJuego() && Array.isArray(g.p) ? g.p.slice(0, D.juego.length) : [];
+    J = { k: Math.min(van.length, D.juego.length - 1), puntos: van.map((b) => ({ bien: !!b, t: -1e5 })), aciertos: van.filter(Boolean).length, activo: true, terminado: van.length >= D.juego.length };
     juegoEl._gen = (juegoEl._gen || 0) + 1; juegoEl.classList.remove('vacia', 'otra'); juegoEl.style.height = '';
-    llenarRonda();                                   // la primera ronda ya llena antes de aparecer (no se ve la vieja)
+    if (J.terminado) finJuego(); else llenarRonda();   // la ronda en que iba ya llena antes de aparecer (no se ve la vieja)
     ver(juegoEl, true); botones();
   }
 
@@ -1120,6 +1131,7 @@
       if (b.dataset.v === bien) b.classList.add('bien'); else if (b.dataset.v === v) b.classList.add('mal');
     }
     J.puntos.push({ bien: ok, t: performance.now() }); if (ok) J.aciertos++;
+    guardar(LLAVE_JUEGO, { f: firmaJuego(), p: J.puntos.map((p) => (p.bien ? 1 : 0)) });
     if (ok) { vib([25, 40, 25]); acorde(); } else grave();
     seleccion = porFecha.get(r.fecha) || null; selT = performance.now();
     resp.innerHTML = `${ok ? '¡Sí!' : 'No…'} Lo dijo ${quien(r.quien)}, el ${larga(r.fecha)}, por ${RED[r.red]}` +
@@ -1138,17 +1150,23 @@
     J.k++;
     if (J.k < D.juego.length) { ronda(); return; }
     J.terminado = true; J.tCierre = performance.now(); seleccion = null;
-    cambiarCaja(juegoEl, () => {
-      $('#ronda').textContent = 'La constelación';
-      $('#pregunta').textContent = `Acertaste ${J.aciertos} de ${D.juego.length}`;
-      $('#dicho').hidden = true; opciones.hidden = true;
-      resp.textContent = 'Cada frase encendió una estrella'; sig.textContent = 'Seguir ›';
-    });
+    cambiarCaja(juegoEl, finJuego);
   });
+  function finJuego() {
+    $('#ronda').textContent = 'La constelación';
+    $('#pregunta').textContent = `Acertaste ${J.aciertos} de ${D.juego.length}`;
+    $('#dicho').hidden = true; opciones.hidden = true;
+    resp.textContent = 'Cada frase encendió una estrella'; sig.textContent = 'Seguir ›';
+    resp.hidden = false; sig.hidden = false;
+  }
+  function pausarJuego() {             // «atrás» a la mitad: vuelve al cielo y la próxima vez sigue en esa ronda
+    if (J.terminado) { salirDelJuego(); return; }
+    J.activo = false; ver(juegoEl, false); seleccion = null; botones();
+  }
 
   function salirDelJuego() {           // el juego termina en el final
     J.activo = false; ver(juegoEl, false);
-    hacer('juego');
+    hacer('juego'); guardar(LLAVE_JUEGO, null);          // si lo repite, empieza de nuevo
     irAlFinal();
   }
   jugarBtn.addEventListener('click', (e) => { e.stopPropagation(); if (abierto(menuEl)) ver(menuEl, false); else abrirMenu(); });
@@ -1172,7 +1190,8 @@
       if (listo) b.classList.add('hecho');
       if (sigue && sigue[0] === k) b.classList.add('sigue');
       b.disabled = !puede;
-      const sub = k === 'juego' ? `${D.juego.length} preguntas de nuestras conversaciones` : s;
+      const vaJ = k === 'juego' && leer(LLAVE_JUEGO), nJ = vaJ && vaJ.f === firmaJuego() && vaJ.p ? vaJ.p.length : 0;
+      const sub = k !== 'juego' ? s : nJ && nJ < D.juego.length ? `Vas en la ronda ${nJ + 1} de ${D.juego.length}` : `${D.juego.length} preguntas de nuestras conversaciones`;
       b.innerHTML = `<b>${t}${listo ? ' <i>✓</i>' : puede ? '' : ' <em>🔒</em>'}</b><small>${sub}</small>`;
       b.addEventListener('click', (e) => { e.stopPropagation(); if (!abiertoPaso(k)) return; ver(menuEl, false); ({ historia: recorrido, hilo, reloj: abrirReloj, buscar, ordenar, palabras, juego: jugar })[k](); });
       cont.appendChild(b);
@@ -1185,7 +1204,7 @@
   // ---------- D · el hilo: una línea de luz une, una por una, las estrellas desde el 17 de febrero ----------
   function hilo() {
     const r = D.racha; if (!r) return;
-    alejar(false); cerrarFicha();
+    alejar(); cerrarFicha();
     const ds = dias.filter((d) => d.f >= r.desde && d.f <= r.hasta);
     // de qué estrella sale el tramo de cada día: dentro del mes, de la ya encendida más cercana (queda una constelación por
     // mes, no un garabato: en la espiral, dos días seguidos quedan en lados opuestos); el 1.º de cada mes, del último del
@@ -1273,12 +1292,14 @@
   }
   function seguir() {                                 // el siguiente, solo, si no está en pausa (el último se queda)
     clearTimeout(TR.reloj);
+    if (abierto(colEl) || document.hidden) return;    // mirando un collage o fuera de la página (una llamada, otra página): espera
     if (!TR.pausa && TR.k < TR.lista.length - 1) TR.reloj = setTimeout(() => paso(TR.k + 1), PASO_MS);
   }
+  document.addEventListener('visibilitychange', () => { if (TR) seguir(); });      // al irse se detiene; al volver, 8 s completos
   function salirRecorrido() {
     if (!TR) return;
     clearTimeout(TR.reloj); clearTimeout(TR.abre); TR = null;
-    ver(tourEl, false); alejar(true); botones(); mostrarSiguiente();
+    ver(tourEl, false); alejar(); botones(); mostrarSiguiente();
   }
   $('#trAtras').addEventListener('click', (e) => { e.stopPropagation(); paso(TR.k - 1); });
   $('#trAdelante').addEventListener('click', (e) => { e.stopPropagation(); paso(TR.k + 1); });
@@ -1349,7 +1370,7 @@
     const ls = (D.tunel && D.tunel.legibles || []).filter((x) => x.hm && Number(x.hm.slice(0, 2)) === h);
     if (!ls.length) { fr.hidden = true; return; }
     const x = ls[Math.floor(Math.random() * ls.length)], d = dias[x.dia];
-    fr.innerHTML = `«${esc(x.t)}»<small>${quien(x.q)} · ${d ? larga(d.f) : ''} · ${x.hm} · ${RED[x.r]}</small>`;
+    fr.innerHTML = `«${esc(x.t)}»<small>${quien(x.q)} · ${d ? larga(d.f) : ''} · ${hb(x.hm)} · ${RED[x.r]}</small>`;
     fr.hidden = false;
   }
   function cerrarReloj() {
@@ -1400,13 +1421,13 @@
     rTitulo.textContent = titulo; reto.className = 'ficha reto ' + clase;
     reto._gen = (reto._gen || 0) + 1; clearTimeout(reto._alto); reto.style.height = '';
     llenar(); ver(reto, true);
-    if (zoomG >= 0) alejar(false); else irA(base());
+    if (zoomG >= 0) alejar(); else irA(base());
     botones();
   }
   function salirReto(k) {                            // k: el paso que terminó; sin k, se sale a la mitad
     clearTimeout(rCuerpo._t); BU = OR = PA = null; ver(reto, false);
     if (k) hacer(k);
-    if (zoomG >= 0) alejar(false); else { cerrarFicha(); irA(base()); }
+    if (zoomG >= 0) alejar(); else { cerrarFicha(); irA(base()); }
     botones(); mostrarSiguiente();
   }
   $('#cerrarReto').addEventListener('click', (e) => { e.stopPropagation(); salirReto(); });
@@ -1519,7 +1540,7 @@
     cambiarCaja(reto, () => {
       if (!OR) return;
       OR.camino = { ds, t0: performance.now() + (instante() ? -1e5 : 1300) };
-      rCuerpo.innerHTML = '<p class="b-pista">Del primer mensaje a «estoy enamorada de ti»</p>' +
+      rCuerpo.innerHTML = `<p class="b-pista">${esc(D.ordenar_cierre || '')}</p>` +
         `<p class="b-dice">${fmt(ds[ds.length - 1].i - ds[0].i)} días de camino</p>`;
       rSigue.textContent = 'Seguir ›';
       setTimeout(() => irA(base()), 0);              // ya con el alto nuevo del panel
@@ -1590,7 +1611,9 @@
     $('#fCuenta').textContent = f.cuenta || `${fmt(tot.total)} mensajes`;
     carta = (f.mensaje || []).filter((p) => p && p.texto);
     $('#fMensaje').hidden = carta.length > 0;                        // sin carta: el espacio marcado
-    $('#fLeer').textContent = carta.length ? f.leer || 'Seguir ›' : 'Seguir ›';
+    const h = leer(LLAVE_HOJA), sigue = h && h.k > 0 && h.k < carta.length;           // la dejó a la mitad
+    $('#fLeer').textContent = sigue ? `Seguir en la hoja ${h.k + 1} ›` : carta.length ? f.leer || 'Seguir ›' : 'Seguir ›';
+    $('#fDesde').hidden = !sigue;
     $('#fFirma').textContent = f.firma ? '— ' + f.firma : '';
     $('#fPosdata').innerHTML = (f.posdatas || (f.posdata ? [f.posdata] : [])).map((x) => `<span>${esc(x)}</span>`).join('');  // una o varias
     $('#fReleer').hidden = !carta.length;
@@ -1627,8 +1650,9 @@
     $('#cRejilla').innerHTML = p.cuadros.map((c, i) => `<button type="button" data-i="${i}" aria-label="${esc(c.nombre)}"></button>`).join('');
     $('#cRejilla').querySelectorAll('button').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); cuadro(Number(b.dataset.i)); }));
     cuadro(-1);
-    ver(colEl, true);
+    ver(colEl, true); if (TR) seguir();
   }
+  function cerrarCollage() { ver(colEl, false); if (TR) seguir(); }
   function cuadro(i) {
     const p = D.collages.partes[colK], t = $('#cTexto');
     $('#cRejilla').querySelectorAll('button').forEach((b, j) => b.classList.toggle('sel', j === i));
@@ -1640,7 +1664,7 @@
     t._muda = setTimeout(() => { t.innerHTML = html; t.scrollTop = 0; t.classList.remove('muda'); }, 260);
   }
   $('#cOtro').addEventListener('click', (e) => { e.stopPropagation(); abrirCollage(1 - colK); });
-  $('#cCerrar').addEventListener('click', (e) => { e.stopPropagation(); ver(colEl, false); });
+  $('#cCerrar').addEventListener('click', (e) => { e.stopPropagation(); cerrarCollage(); });
   colEl.addEventListener('click', (e) => e.stopPropagation());
 
   // el final tiene tres partes: fInicio («el mismo cielo» + cifras) → fCarta (su carta, hoja por hoja) → fFin (las páginas)
@@ -1671,7 +1695,7 @@
 
   function irAlFinal() {
     terminarGuia(); quitarTip();
-    alejar(false); cerrarFicha(); armarFinal();
+    alejar(); cerrarFicha(); armarFinal();
     ver(finalEl, true); vioFinal = true; botones();
     mostrarParte('fInicio');
   }
@@ -1699,8 +1723,8 @@
   // pasar de hoja: la hoja y sus mensajes se desvanecen y entra la otra (nada cambia de golpe)
   let pasando = 0;
   function verHoja(k) {
-    if (!carta.length || k >= carta.length) { escena(0); return; }     // después de la carta: los nombres y los «te amo»
-    if (k < 0) { mostrarParte('fInicio'); return; }
+    if (!carta.length || k >= carta.length) { guardar(LLAVE_HOJA, { fin: 1 }); escena(0); return; }     // después de la carta: los nombres y los «te amo»
+    if (k < 0) { armarFinal(); mostrarParte('fInicio'); return; }
     const gen = ++pasando, pintar = () => { if (gen === pasando) pintarHoja(k); };
     if (!abierto(fCarta)) { mostrarParte('fCarta', pintar); return; }
     relojes.forEach(clearTimeout); relojes = [];
@@ -1724,6 +1748,7 @@
 
   function pintarHoja(k) {
     hoja = k;
+    if (!(leer(LLAVE_HOJA) || {}).fin) guardar(LLAVE_HOJA, { k });      // terminada una vez, ya no ofrece «seguir en…»
     relojes.forEach(clearTimeout); relojes = [];
     const P = carta[k], ultima = k === carta.length - 1;
     fHoja.classList.add('cambia');
@@ -1862,7 +1887,8 @@
     if (PL && PL.k === 0) escena(1); else { PL = null; mostrarParte('fFin'); }
   });
 
-  $('#fLeer').addEventListener('click', (e) => { e.stopPropagation(); verHoja(0); });
+  $('#fLeer').addEventListener('click', (e) => { e.stopPropagation(); const h = leer(LLAVE_HOJA); verHoja(h && h.k > 0 && h.k < carta.length ? h.k : 0); });
+  $('#fDesde').addEventListener('click', (e) => { e.stopPropagation(); verHoja(0); });
   $('#fAtras').addEventListener('click', (e) => { e.stopPropagation(); verHoja(hoja - 1); });
   $('#fAdelante').addEventListener('click', (e) => { e.stopPropagation(); verHoja(hoja + 1); });
   $('#fReleer').addEventListener('click', (e) => { e.stopPropagation(); verHoja(carta.length - 1); });
@@ -1878,7 +1904,48 @@
     if (e.key === 'ArrowRight') verHoja(hoja + 1); else if (e.key === 'ArrowLeft') verHoja(hoja - 1);
   });
   addEventListener('resize', () => { if (abierto(finalEl) && abierto(fCarta)) ajustarLetra(); });
-  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); relojes.forEach(clearTimeout); ver(finalEl, false); botones(); });
+  function cerrarFinal() { relojes.forEach(clearTimeout); PL = null; ver(finalEl, false); botones(); }
+  $('#volverFinal').addEventListener('click', (e) => { e.stopPropagation(); cerrarFinal(); });
+
+  // ---------- el «atrás» del teléfono vuelve un paso; nunca saca de la página desde adentro (25-dic) ----------
+  // Con CloseWatcher (Chrome de Android 126 o más nuevo). Probado en un teléfono: volver a guardar un paso en el historial al
+  // recibir el «atrás» no sirve, porque Chrome se salta los que se guardan sin un toque. En el cielo entero, sin nada abierto,
+  // «atrás» sale como en cualquier página. En el PC, la tecla Esc hace lo mismo.
+  // Si el navegador no lo tiene: con cada toque se guardan de una vez varios pasos en el historial, y cada «atrás» gasta uno.
+  let CW = null;
+  const RESERVA = 6, sinCW = !('CloseWatcher' in window);
+  const adentro = () => explorando && (zoomG >= 0 || !!(TR || HI || BU || OR || PA || (J && J.activo)) || [colEl, ayudaEl, finalEl, menuEl, relojEl, ficha].some(abierto));
+  function puerta() {
+    if (sinCW) return;
+    if (!adentro()) { if (CW) { const c = CW; CW = null; c.destroy(); } return; }
+    if (CW) return;
+    try { CW = new CloseWatcher(); } catch (er) { return; }
+    CW.onclose = () => { if (!CW) return; CW = null; atras(); puerta(); };
+  }
+  if (sinCW) {
+    const van = () => (history.state && history.state.paso) || 0;
+    addEventListener('click', () => setTimeout(() => { if (adentro()) for (let k = van() + 1; k <= RESERVA; k++) history.pushState({ paso: k }, ''); }), true);
+    addEventListener('popstate', () => { if (adentro()) atras(); else if (van()) history.back(); });      // los que sobran no estorban al salir
+  }
+  function atras() {
+    if (abierto(colEl)) { cerrarCollage(); return; }
+    if (abierto(ayudaEl)) { cerrarAyuda(); return; }
+    if (abierto(finalEl)) {
+      if (abierto(fCarta)) verHoja(hoja - 1);
+      else if (abierto(pilaEl) || abierto($('#fFin'))) { PL = null; if (carta.length) verHoja(carta.length - 1); else mostrarParte('fInicio'); }
+      else if (abierto($('#fInicio'))) cerrarFinal();
+      return;
+    }
+    if (abierto(menuEl)) { ver(menuEl, false); return; }
+    if (abierto(relojEl)) { cerrarReloj(); return; }
+    if (J && J.activo) { pausarJuego(); return; }
+    if (HI) { cielo.click(); return; }
+    if (TR) { salirRecorrido(); return; }
+    if (BU && BU.hallada) { siguientePista(); return; }
+    if ((BU && zoomG < 0) || OR || PA) { salirReto(); return; }
+    if (abierto(ficha)) { cerrarFicha(); return; }
+    if (zoomG >= 0) alejar();
+  }
   alFinalBtn.addEventListener('click', (e) => { e.stopPropagation(); irAlFinal(); });
   finalEl.addEventListener('click', (e) => e.stopPropagation());
 
@@ -1947,8 +2014,8 @@
   }
   function mostrar(k) {
     cerrarAyuda(); quitarTip();
-    if (k === 'jugar') { alejar(false); abrirMenu(); return; }
-    if (k === 'mes') { const g = loSiguiente('mes'); alejar(false); cerrarFicha(); SE = { g, t0: performance.now() }; return; }
+    if (k === 'jugar') { alejar(); abrirMenu(); return; }
+    if (k === 'mes') { const g = loSiguiente('mes'); alejar(); cerrarFicha(); SE = { g, t0: performance.now() }; return; }
     if (k === 'estrella') {                              // una con frase, del mes en que está o del último
       const g = zoomG >= 0 ? grupos[zoomG] : grupos[dias.find((d) => d.f === hasta).g];
       senalarDia(g.dias.find((d) => d.n && !d.esp && D.frase_del_dia[d.f]) || g.dias.find((d) => d.n) || g.dias[0]); return;
@@ -1983,7 +2050,7 @@
   $('#fAyuda').addEventListener('click', (e) => { e.stopPropagation(); if (D.ayuda) abrirAyuda(); });
   $('#cerrarAyuda').addEventListener('click', (e) => { e.stopPropagation(); cerrarAyuda(); });
   ayudaEl.addEventListener('click', (e) => e.stopPropagation());
-  $('#ayudaOtra').addEventListener('click', (e) => { e.stopPropagation(); cerrarAyuda(); alejar(false); guiar(0); });
+  $('#ayudaOtra').addEventListener('click', (e) => { e.stopPropagation(); cerrarAyuda(); alejar(); guiar(0); });
   $('#ayudaIsaac').addEventListener('click', (e) => {
     e.stopPropagation();
     window.open(`https://wa.me/${D.escribir.numero}?text=${encodeURIComponent(D.ayuda.mensaje)}`, '_blank', 'noopener');
@@ -2056,7 +2123,7 @@
       corazon: () => luzCorazon + velo, corPuntos: (n) => corazonPuntos(n), par: () => ({ x: par.x, y: par.y, fuente: par.fuente, n: par.n, mx: par.mx, my: par.my }), musica: () => Musica.estado, musicaSaltar: (s) => Musica.saltar(s),
       hilo: () => HI && { n: HI.n, de: HI.ds.length }, pila: () => PL && { k: PL.k, espera: !!PL.espera, tocable: !!PL.tocable, puestos: PL.puestos, total: PL.total, listo: PL.listo }, reto: () => (BU ? { tipo: 'buscar', k: BU.k, meta: BU.meta.f, hallada: BU.hallada, ayudas: BU.ayudas } : OR ? { tipo: 'ordenar', camino: !!OR.camino, orden: OR.orden.slice() } : PA ? { tipo: 'palabras', t: PA.p && PA.p.t, vistas: PA.vistas.size } : null),
       ayuda: () => ({ guia: GU && GU.k, tip: TP && TP.id, senal: SE && (SE.d ? SE.d.f : SE.g.clave), visto: JSON.parse(JSON.stringify(vi)) }), quieta: (ms) => { ultimoToque = performance.now() - ms; ultimoTip = 0; },     // el arnés, sin esperar 15 s
-      reto_: { buscar, ordenar, palabras }, brillo: (d) => [d.mm, d.mk], tour: () => TR && { k: TR.k, n: TR.lista.length }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
+      reto_: { buscar, ordenar, palabras }, brillo: (d) => [d.mm, d.mk], tour: () => TR && { k: TR.k, n: TR.lista.length }, ficha: (d) => { seleccion = d; llenarFicha(d); }, adentro, golpe: () => { if (!CW) return false; CW.close(); return true; }, reloj: () => RL && RL.h };     // el arnés mira que el corazón y su velo se vayan al salir del juego
     if (q.has('saltar')) {          // solo para probar: el cielo ya lleno (y ?mes=AAAA-MM, ?dia=AAAA-MM-DD)
       document.body.classList.add('sin-anim');   // Chrome sin ventana no avanza las animaciones CSS en la foto
       visibleHasta = dias.length - 1; contar(dias[Math.max(0, dias.findIndex((d) => d.f > hasta) - 1)]);
