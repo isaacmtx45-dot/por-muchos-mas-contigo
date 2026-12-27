@@ -1056,14 +1056,16 @@
       fino.push(f(2 * Math.PI * i / M));
       if (i) acum.push(acum[i - 1] + Math.hypot(fino[i][0] - fino[i - 1][0], fino[i][1] - fino[i - 1][1]));
     }
-    const L = acum[M], p = [];
+    // Siempre un punto en la punta de abajo: con un número impar de rondas caían dos a sus lados, casi pegados. Con impar, un lado
+    // lleva un tramo más que el otro (con par queda igual que antes).
+    const L = acum[M], p = [], der = Math.ceil(n / 2), izq = n - der;
     for (let k = 0, j = 0; k < n; k++) {
-      const meta = L * k / n;
+      const meta = k <= der ? L / 2 * k / der : L / 2 * (1 + (k - der) / izq);
       while (j < M - 1 && acum[j + 1] < meta) j++;
       const e = (meta - acum[j]) / ((acum[j + 1] - acum[j]) || 1);
       p.push([fino[j][0] + (fino[j + 1][0] - fino[j][0]) * e, fino[j][1] + (fino[j + 1][1] - fino[j][1]) * e]);
     }
-    corCache = { n, W, H, p, paso: L / n, esc: Math.min(1, L / n / 34) };   // esc: los puntos se achican si quedan juntos
+    corCache = { n, W, H, p, paso: L / 2 / der, esc: Math.min(1, L / 2 / der / 34) };   // esc: los puntos se achican si quedan juntos
     return corCache;
   }
   function corazon(k, n) { return corazonPuntos(n).p[k]; }   // el punto k de n, en la mitad de arriba (abajo va la tarjeta)
