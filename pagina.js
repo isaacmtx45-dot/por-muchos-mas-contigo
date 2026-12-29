@@ -1611,7 +1611,7 @@
     $('#fCita').innerHTML = parte(f.cita); $('#fCita').hidden = !f.cita;
     $('#fTitulo').textContent = (f.titulo || 'El mismo cielo') + ' ✦';
     $('#fCuenta').textContent = f.cuenta || `${fmt(tot.total)} mensajes`;
-    carta = (f.mensaje || []).filter((p) => p && p.texto);
+    carta = (f.mensaje || []).filter(Boolean);
     $('#fMensaje').hidden = carta.length > 0;                        // sin carta: el espacio marcado
     const h = leer(LLAVE_HOJA), sigue = h && h.k > 0 && h.k < carta.length;           // la dejó a la mitad
     $('#fLeer').textContent = sigue ? `Seguir en la hoja ${h.k + 1} ›` : carta.length ? f.leer || 'Seguir ›' : 'Seguir ›';
@@ -1754,8 +1754,9 @@
     relojes.forEach(clearTimeout); relojes = [];
     const P = carta[k], ultima = k === carta.length - 1;
     fHoja.classList.add('cambia');
-    $('#fParrafo').textContent = P.texto;
-    $('#fFirma').hidden = !(ultima && $('#fFirma').textContent);
+    $('#fParrafo').textContent = P.texto; $('#fParrafo').hidden = !P.texto;      // la última hoja lleva solo las posdatas
+    const cierra = P.texto && (ultima || !carta[k + 1].texto);                   // la firma, al pie de la carta
+    $('#fFirma').hidden = !(cierra && $('#fFirma').textContent);
     $('#fPosdata').hidden = !(ultima && $('#fPosdata').childElementCount);
     $('#fNum').textContent = `${k + 1} / ${carta.length}`;
     $('#fAdelante').setAttribute('aria-label', ultima ? 'Seguir' : 'Siguiente');

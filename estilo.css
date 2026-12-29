@@ -294,6 +294,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .f-hoja .f-firma { margin: 12px 0 0; }
 .f-posdata span { display: block; } .f-posdata span + span { margin-top: 6px; }
 .f-posdata { margin: 12px 0 0; font-size: 13px; line-height: 1.45; font-style: italic; color: var(--suave); text-align: left; }
+.f-parrafo[hidden] ~ .f-posdata { margin: 0; font-size: 16px; line-height: 1.55; } .f-parrafo[hidden] ~ .f-posdata span + span { margin-top: 14px; }
 .f-nav { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .f-nav button {
   width: 52px; height: 48px; border-radius: 14px; border: 1px solid #ffe08a88; background: #05061acc; color: var(--oro); font-size: 26px;
