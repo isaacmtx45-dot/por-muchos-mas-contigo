@@ -420,6 +420,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .c-texto small { display: block; margin-top: 4px; font-family: var(--sans); font-size: 12px; color: var(--suave); }
 .c-ayuda { display: block; text-align: center; color: var(--suave); font-family: var(--sans); font-size: 14px; }
 .collage .siguiente { margin: 0; }
+/* las hojas: la imagen entera arriba y su texto debajo (el texto se desliza si no cabe) */
+.hojas { overflow: hidden; }
+.h-caja { flex: 1 1 auto; min-height: 0; width: min(100%, 760px); overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; transition: opacity .25s ease; }
+.h-caja.muda { opacity: 0; }
+.h-marco { flex: none; margin-top: auto; max-width: 100%; }
+.h-marco img { display: block; max-width: 100%; max-height: 52vh; width: auto; height: auto; border-radius: 12px; }
+.h-texto { flex: none; width: min(100%, 520px); margin-bottom: auto; padding: 0 4px 8px; box-sizing: border-box; }
+.h-texto p { margin: 0 0 8px; font-family: var(--serif); font-size: 17px; line-height: 1.5; }
+.h-texto.corto { text-align: center; }
+.h-nav { width: min(100%, 460px); }
+.h-nav button:disabled { opacity: .3; }
+#hNum { color: var(--suave); font-size: 13px; letter-spacing: .5px; }
+#fichaHojas { margin: 4px 0 14px; }
+/* un marco vacío */
+.g-marco { display: grid; justify-items: center; padding-top: 6px; }
+.g-marco .polaroid { width: 132px; padding: 9px 9px 14px; border-radius: 4px; background: #f3efe6; box-shadow: 0 8px 22px #0008; transform: rotate(-2.5deg); }
+.g-marco .polaroid i { display: grid; place-items: center; height: 104px; border: 1.5px dashed #b9a98a; border-radius: 2px; background: #e4dccb; color: #b9a98a; font-style: normal; font-size: 26px; }
+.g-marco p { margin: 14px 0 0; text-align: center; font-family: var(--serif); font-size: 17px; line-height: 1.4; }
+.g-marco small { display: block; margin-top: 4px; font-family: var(--sans); font-size: 12px; color: var(--suave); }
 /* M · escríbeme */
 .f-escribir { margin-top: 8px; }
 .f-escribir textarea {

@@ -919,8 +919,11 @@
     cita.hidden = !conCita;
     if (conCita) cita.innerHTML = `«${esc(conCita.cita.texto)}»<small>${quien(conCita.cita.quien)}, ${conCita.cita.hora.slice(0, 10) === d.f ? '' : larga(conCita.cita.hora.slice(0, 10)) + ', '}${hb(conCita.cita.hora.slice(11))}</small>`;
     const gEl = $('#fichaGuino');
-    gEl.hidden = !d.gu;
+    const vacio = d.llega && D.enero.marco;
+    gEl.hidden = !d.gu && !vacio;
     if (d.gu) { gEl.className = 'guino g-' + d.gu.tipo; gEl.innerHTML = guino(d.gu); }
+    else if (vacio) { gEl.className = 'guino g-marco'; gEl.innerHTML = `<div class="polaroid"><i>♡</i></div><p>«${esc(D.enero.marco)}»<small>${esc(D.enero.marco_de)}</small></p>`; }
+    const hb_ = $('#fichaHojas'); hb_.hidden = !(D.regalo && D.regalo.dia === d.f); if (!hb_.hidden) hb_.textContent = D.regalo.boton;
     const col = D.collages && D.collages.fecha === d.f ? D.collages : null, cEl = $('#fichaCollage');   // J
     cEl.hidden = !col;
     if (col) {
@@ -1025,6 +1028,7 @@
     const corrida = abierto(ficha) && zoomG >= 0;
     ficha._gen = (ficha._gen || 0) + 1;            // un cambio de estrella a medias ya no se aplica
     if (abierto(colEl)) ver(colEl, false);
+    if (abierto(hojasEl)) ver(hojasEl, false);
     ficha.classList.remove('vacia'); ficha.style.height = '';
     ver(ficha, false);
     if (seleccion) { selVieja = seleccion; selViejaT = performance.now(); }
@@ -1294,7 +1298,7 @@
   }
   function seguir() {                                 // el siguiente, solo, si no está en pausa (el último se queda)
     clearTimeout(TR.reloj);
-    if (abierto(colEl) || document.hidden) return;    // mirando un collage o fuera de la página (una llamada, otra página): espera
+    if (abierto(colEl) || abierto(hojasEl) || document.hidden) return;    // mirando un collage o fuera de la página (una llamada, otra página): espera
     if (!TR.pausa && TR.k < TR.lista.length - 1) TR.reloj = setTimeout(() => paso(TR.k + 1), PASO_MS);
   }
   document.addEventListener('visibilitychange', () => { if (TR) seguir(); });      // al irse se detiene; al volver, 8 s completos
@@ -1669,6 +1673,36 @@
   $('#cCerrar').addEventListener('click', (e) => { e.stopPropagation(); cerrarCollage(); });
   colEl.addEventListener('click', (e) => e.stopPropagation());
 
+  // ---------- las hojas (D.regalo): una por una, con ‹ ›, deslizando o con las flechas; «atrás» y la × vuelven a la ficha ----------
+  const hojasEl = $('#hojas'), hCaja = $('#hCaja');
+  let hK = 0, hDedo = null;
+  function abrirHojas() { $('#hTit').textContent = D.regalo.titulo; ver(hojasEl, true); hojaN(0, true); if (TR) seguir(); }
+  function cerrarHojas() { ver(hojasEl, false); if (TR) seguir(); }
+  function hojaN(k, ya) {
+    const hs = D.regalo.hojas; if (k < 0 || k >= hs.length) return;
+    hK = k; $('#hNum').textContent = `${k + 1} / ${hs.length}`; $('#hAtras').disabled = !k; $('#hAdelante').disabled = k === hs.length - 1;
+    const poner = () => {
+      const h = hs[hK], im = $('#hImg'), t = $('#hTexto'); im.width = h.ancho; im.height = h.alto; im.src = h.img;
+      t.innerHTML = h.lineas.map((x) => `<p>${esc(x)}</p>`).join(''); t.classList.toggle('corto', h.lineas.every((x) => x.length < 130));
+      hCaja.scrollTop = 0; hCaja.classList.remove('muda');
+    };
+    clearTimeout(hCaja._muda);
+    if (ya || instante()) { poner(); return; }
+    hCaja.classList.add('muda'); hCaja._muda = setTimeout(poner, 260);      // lo viejo se desvanece y entra lo nuevo
+  }
+  $('#fichaHojas').addEventListener('click', (e) => { e.stopPropagation(); abrirHojas(); });
+  $('#hAtras').addEventListener('click', (e) => { e.stopPropagation(); hojaN(hK - 1); });
+  $('#hAdelante').addEventListener('click', (e) => { e.stopPropagation(); hojaN(hK + 1); });
+  $('#hCerrar').addEventListener('click', (e) => { e.stopPropagation(); cerrarHojas(); });
+  hojasEl.addEventListener('click', (e) => e.stopPropagation());
+  hojasEl.addEventListener('touchstart', (e) => { hDedo = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  hojasEl.addEventListener('touchend', (e) => {
+    if (!hDedo) return;
+    const x = e.changedTouches[0].clientX - hDedo[0], y = e.changedTouches[0].clientY - hDedo[1]; hDedo = null;
+    if (Math.abs(x) > 50 && Math.abs(x) > 1.6 * Math.abs(y)) hojaN(hK + (x < 0 ? 1 : -1));
+  }, { passive: true });
+  addEventListener('keydown', (e) => { if (abierto(hojasEl)) { if (e.key === 'ArrowRight') hojaN(hK + 1); else if (e.key === 'ArrowLeft') hojaN(hK - 1); } });
+
   // el final tiene tres partes: fInicio («el mismo cielo» + cifras) → fCarta (su carta, hoja por hoja) → fFin (las páginas)
   let carta = [], hoja = -1, relojes = [];
   const fCarta = $('#fCarta'), fArriba = $('#fArriba'), fAbajo = $('#fAbajo'), fHoja = $('#fHoja');
@@ -1917,7 +1951,7 @@
   // Si el navegador no lo tiene: con cada toque se guardan de una vez varios pasos en el historial, y cada «atrás» gasta uno.
   let CW = null;
   const RESERVA = 6, sinCW = !('CloseWatcher' in window);
-  const adentro = () => explorando && (zoomG >= 0 || !!(TR || HI || BU || OR || PA || (J && J.activo)) || [colEl, ayudaEl, finalEl, menuEl, relojEl, ficha].some(abierto));
+  const adentro = () => explorando && (zoomG >= 0 || !!(TR || HI || BU || OR || PA || (J && J.activo)) || [hojasEl, colEl, ayudaEl, finalEl, menuEl, relojEl, ficha].some(abierto));
   function puerta() {
     if (sinCW) return;
     if (!adentro()) { if (CW) { const c = CW; CW = null; c.destroy(); } return; }
@@ -1931,6 +1965,7 @@
     addEventListener('popstate', () => { if (adentro()) atras(); else if (van()) history.back(); });      // los que sobran no estorban al salir
   }
   function atras() {
+    if (abierto(hojasEl)) { cerrarHojas(); return; }
     if (abierto(colEl)) { cerrarCollage(); return; }
     if (abierto(ayudaEl)) { cerrarAyuda(); return; }
     if (abierto(finalEl)) {
@@ -2095,7 +2130,7 @@
     return l.find((x) => !vi.t.includes(x.id));
   }
   const enCalma = () => explorando && D.ayuda && vi.g && !GU && !TP && !SE && !(J && J.activo) && !BU && !OR && !PA && !HI && !TR && !document.hidden &&
-    ![menuEl, relojEl, ficha, ayudaEl, finalEl, colEl].some(abierto);
+    ![menuEl, relojEl, ficha, ayudaEl, finalEl, colEl, hojasEl].some(abierto);
   function darTip() {
     const t = buscarTip(); if (!t) return;
     TP = t; vi.t.push(t.id); guardarVisto();
@@ -2135,6 +2170,7 @@
       if (gi >= 0) { acercar(gi); vista.s = objetivo(gi).s; Object.assign(vista, objetivo(gi)); anim = null; }
       if (q.get('dia') && porFecha.get(q.get('dia'))) abrirFicha(porFecha.get(q.get('dia')));
       if (q.has('collage') && D.collages) { abrirCollage(Number(q.get('collage')) || 0); if (q.has('cuadro')) cuadro(Number(q.get('cuadro'))); }   // foto
+      if (q.has('hoja') && D.regalo) { abrirHojas(); hojaN(Number(q.get('hoja')) - 1, true); }   // foto
       const rin = { hilo, historia: recorrido, reloj: abrirReloj, menu: abrirMenu, buscar, ordenar, palabras, ayuda: abrirAyuda, tip: darTip }[q.get('rincon')];   // ?rincon=…: para la foto
       if (rin) rin();
       if (q.has('juego')) {         // ?juego=N: N rondas respondidas (la primera opción) para la foto

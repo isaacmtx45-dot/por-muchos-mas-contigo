@@ -127,6 +127,7 @@
     <blockquote id="fichaCita" class="cita" hidden></blockquote>
     <div id="fichaGuino" class="guino" hidden></div>
     <div id="fichaCollage" class="f-collage" hidden></div>
+    <button id="fichaHojas" class="siguiente suave" type="button" hidden></button>
     <blockquote id="fichaFrase" class="frase" hidden></blockquote>
     <p id="fichaCifras" class="cifras"></p>
     <p id="fichaLuna" class="luna" hidden></p>
@@ -182,6 +183,18 @@
     <div class="c-marco"><img id="cImg" alt=""><div id="cRejilla" class="c-rejilla"></div></div>
     <p id="cTexto" class="c-texto"></p>
     <button id="cOtro" class="siguiente suave" type="button"></button>
+  </article>
+
+  <!-- hojas en grande, una por una, con su texto debajo -->
+  <article id="hojas" class="collage hojas" hidden role="dialog" aria-labelledby="hTit">
+    <button id="hCerrar" class="cerrar" type="button" aria-label="Cerrar">×</button>
+    <p id="hTit" class="especial"></p>
+    <div id="hCaja" class="h-caja"><div class="h-marco"><img id="hImg" alt=""></div><div id="hTexto" class="h-texto"></div></div>
+    <nav class="f-nav h-nav">
+      <button id="hAtras" type="button" aria-label="Anterior">‹</button>
+      <span id="hNum"></span>
+      <button id="hAdelante" type="button" aria-label="Siguiente">›</button>
+    </nav>
   </article>
 </section>
 <script src="pagina.js"></script>
