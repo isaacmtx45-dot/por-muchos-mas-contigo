@@ -909,7 +909,7 @@
   }
   function llenarFicha(d) {
     verDia(d); if (GU && (GU.k === 1 || GU.k === 3)) guiar(2);
-    fichaTip.hidden = !(GU && GU.k === 2); fichaTip.textContent = GU ? D.ayuda.guia[2] : '';
+    fichaTip.hidden = !(GU && GU.k === 2); fichaTip.textContent = !GU ? '' : d.f > hasta && D.ayuda.guiaFalta ? D.ayuda.guiaFalta : D.ayuda.guia[2];   // un día que no ha llegado
     const esp = d.esp || [];
     const ftit = $('#fichaEspecial');
     ftit.hidden = !esp.length && !d.llega;
